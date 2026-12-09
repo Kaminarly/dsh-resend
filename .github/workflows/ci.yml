@@ -35,8 +35,8 @@ jobs:
       - name: Build artifacts are honest (committed lib/ == fresh build)
         run: git diff --exit-code -- lib/
 
-      - name: Apply DSH Desktop 2.0.22-next host patch for tests
-        run: git apply --ignore-space-change --directory=node_modules/@deepseek-ai/dsh-app-boot -p1 test/fixtures/dsh-app-boot-0.2.2-rc.1.patch
+      - name: Apply DSH Desktop 2.0.24-next host patch for tests
+        run: git apply --ignore-space-change --directory=node_modules/@deepseek-ai/dsh-app-boot -p1 test/fixtures/dsh-app-boot-0.2.2-rc.5.patch
 
       - name: Test
         run: DSH_SETTINGS_HOST_ROOT=. npm test

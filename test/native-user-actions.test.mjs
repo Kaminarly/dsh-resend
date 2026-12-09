@@ -129,11 +129,18 @@ describe('user actions stay in the original host message', () => {
 const app = resolveHostApp()
 it.skipIf(!app)('the installed host renderer preserves the actions callback and consumes extraActions after copy', async () => {
   const source = app.read('node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js')
-  const start = source.indexOf('const UserMessageNodeView =')
-  const end = source.indexOf('/** Injected-context keyed Chat renderer.', start)
+  // rc.5 minifies the declaration (`const UserMessageNodeView=(0,react.memo)(…)`)
+  // and strips the doc comment that used to end the slice. The next surviving
+  // declaration (ContextMessageNodeView) is the end boundary; whitespace is
+  // tolerated so the readable rc.1 shape matches too.
+  const start = source.search(/const\s+UserMessageNodeView\s*=/)
   expect(start).toBeGreaterThan(0)
-  expect(end).toBeGreaterThan(start)
-  const Original = vm.runInNewContext(source.slice(start, end) + '\nUserMessageNodeView', {
+  const endOffset = source.slice(start + 1).search(/const\s+ContextMessageNodeView\s*=/)
+  expect(endOffset).toBeGreaterThan(0)
+  const end = start + 1 + endOffset
+  const viewSource = source.slice(start, end)
+  expect(viewSource).toContain('function UserMessageNodeView(')
+  const Original = vm.runInNewContext(viewSource + '\nUserMessageNodeView', {
     react: React, react_jsx_runtime: jsxRuntime, UserStyleBubble: Bubble, MessageIconActions: Actions,
     MessageItem_module_css_default: { actions: 'host-actions' },
   })
@@ -142,8 +149,18 @@ it.skipIf(!app)('the installed host renderer preserves the actions callback and 
     const buttons = dom.container.querySelector('[data-original-actions]').querySelectorAll('button')
     expect(buttons[1].getAttribute('aria-label')).toBe('row.edit')
     expect(dom.container.querySelector('[data-original-bubble]')).not.toBeNull()
-    const actionsSource = source.slice(source.indexOf('function MessageIconActions('), source.indexOf('function contentParts('))
-    expect(actionsSource).toContain('extraActions, usageAction')
-    expect(actionsSource.lastIndexOf('extraActions,')).toBeGreaterThan(actionsSource.indexOf('IconCopyOutlineRegular'))
+    const actionsStart = source.indexOf('function MessageIconActions(')
+    const actionsEnd = source.indexOf('function contentParts(', actionsStart)
+    expect(actionsStart).toBeGreaterThan(0)
+    expect(actionsEnd).toBeGreaterThan(actionsStart)
+    const actionsSource = source.slice(actionsStart, actionsEnd)
+    // rc.5 keeps the prop names but minifies the destructured signature's
+    // spacing (`extraActions,usageAction`). Same contract, whitespace-tolerant:
+    // both are accepted props, and extraActions is a children-array element
+    // rendered after the copy action's icon — not merely mentioned somewhere.
+    expect(actionsSource).toMatch(/extraActions\s*,\s*usageAction/)
+    const copyAt = actionsSource.indexOf('IconCopyOutlineRegular')
+    expect(copyAt).toBeGreaterThan(0)
+    expect(actionsSource.slice(copyAt)).toMatch(/,\s*extraActions\s*,/)
   } finally { await dom.cleanup(); app.close?.() }
 })

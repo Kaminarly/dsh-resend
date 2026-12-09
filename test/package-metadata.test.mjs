@@ -24,10 +24,10 @@ import { patchRows, esmArtifacts, pkg } from './helpers/dsh.mjs'
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
 
-/** Versions the spec pins ("Verified on DSH Desktop 2.0.22-next, dsh-* 0.2.2-rc.1"). */
-const TARGET_DSH_VERSION = '0.2.2-rc.1'
+/** Versions the spec pins ("Verified on DSH Desktop 2.0.24-next, dsh-* 0.2.2-rc.5"). */
+const TARGET_DSH_VERSION = '0.2.2-rc.5'
 const TARGET_CORDIS_VERSION = '4.1.0'
-const TARGET_DESKTOP_VERSION = '2.0.22-next'
+const TARGET_DESKTOP_VERSION = '2.0.24-next'
 /** App-relative path of the package whose version *is* the DSH runtime version. */
 const RUNTIME_PACKAGE = 'node_modules/@deepseek-ai/dsh-app-boot/package.json'
 

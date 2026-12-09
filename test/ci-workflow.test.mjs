@@ -66,7 +66,7 @@ describe('CI ordering', () => {
   it('applies the matching Desktop host patch before the tests', () => {
     const [, job] = jobs[0]
     const steps = job.steps ?? []
-    const patchIndex = steps.findIndex((step) => /DSH Desktop 2\.0\.22-next host patch/.test(step.name ?? ''))
+    const patchIndex = steps.findIndex((step) => /DSH Desktop 2\.0\.24-next host patch/.test(step.name ?? ''))
     const testIndex = steps.findIndex((step) => /\bnpm test\b/.test(step.run ?? ''))
     expect(patchIndex).toBeGreaterThanOrEqual(0)
     // The fixture must target the dsh-app-boot the lockfile actually installs.

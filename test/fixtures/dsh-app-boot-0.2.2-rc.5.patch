@@ -1,8 +1,8 @@
 ﻿diff --git a/lib/index.js b/lib/index.js
-index 927ba78..334a0b5 100644
+index 0fda9d3..df18fbf 100644
 --- a/lib/index.js
 +++ b/lib/index.js
-@@ -1906,6 +1906,10 @@ function readBundlePatches(binName, context, initialProfile) {
+@@ -1911,6 +1911,10 @@ function readBundlePatches(binName, context, initialProfile) {
  * @returns Detached ordered patches; this function does not update the Loader.
  */
  function readProfilePatches(binName, context, initialProfile) {
@@ -13,7 +13,7 @@ index 927ba78..334a0b5 100644
  	const patches = structuredClone([
  		...readBundlePatches(binName, context, initialProfile),
  		...initialProfile?.patches ?? loadOptionalPatches(binName, context.patchPath) ?? [],
-@@ -3047,10 +3051,15 @@ function patchWarning(ctx) {
+@@ -3052,10 +3056,15 @@ function patchWarning(ctx) {
  function manifestOf(ctx, name, parentURL) {
  	if (name.startsWith("cordis:")) return void 0;
  	const specifier = name.startsWith("#") ? resolvePluginResource(name, parentURL) : name;

@@ -9,7 +9,7 @@
  * here from the workflow definition itself.
  */
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import yaml from 'js-yaml'
 
 const workflow = yaml.load(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'))
@@ -66,10 +66,19 @@ describe('CI ordering', () => {
   it('applies the matching Desktop host patch before the tests', () => {
     const [, job] = jobs[0]
     const steps = job.steps ?? []
-    const patchIndex = steps.findIndex((step) => /DSH Desktop 2\.0\.17 host patch/.test(step.name ?? ''))
+    const patchIndex = steps.findIndex((step) => /DSH Desktop 2\.0\.22-next host patch/.test(step.name ?? ''))
     const testIndex = steps.findIndex((step) => /\bnpm test\b/.test(step.run ?? ''))
     expect(patchIndex).toBeGreaterThanOrEqual(0)
-    expect(steps[patchIndex].run).toContain('test/fixtures/dsh-app-boot-0.2.0-rc.2.patch')
+    // The fixture must target the dsh-app-boot the lockfile actually installs.
+    // A host upgrade that leaves the previous generation's fixture behind fails
+    // `git apply` in CI before any test runs — the 0.2.2-rc.1 upgrade shipped
+    // exactly that break, so the expectation is derived from the lockfile, not
+    // hardcoded beside the workflow it is meant to guard.
+    const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'))
+    const lockedVersion = lock.packages['node_modules/@deepseek-ai/dsh-app-boot'].version
+    const fixture = `test/fixtures/dsh-app-boot-${lockedVersion}.patch`
+    expect(steps[patchIndex].run).toContain(fixture)
+    expect(existsSync(new URL(`../${fixture}`, import.meta.url)), `${fixture} must exist`).toBe(true)
     expect(patchIndex).toBeLessThan(testIndex)
   })
 })

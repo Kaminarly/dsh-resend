@@ -24,14 +24,14 @@ const unpackedHostApp = process.env.DSH_SETTINGS_HOST_ROOT === undefined || proc
   : undefined
 
 const LOCKED_HOST_PACKAGES = {
-  '@deepseek-ai/cordis-plugin-loader': '1.0.5',
-  '@deepseek-ai/dsh-app-boot': '0.2.0-rc.2',
-  '@deepseek-ai/dsh-config-editor': '0.2.0-rc.2',
-  '@deepseek-ai/dsh-settings': '0.2.0-rc.2',
-  '@deepseek-ai/dsh-typert-registry': '0.2.0-rc.2',
-  '@deepseek-ai/dsh-client-ui-chat': '0.2.0-rc.2',
-  '@deepseek-ai/dsh-client-ui-conversation': '0.2.0-rc.2',
-  '@deepseek-ai/dsh-client-ui-settings': '0.2.0-rc.2',
+  '@deepseek-ai/cordis-plugin-loader': '1.1.0',
+  '@deepseek-ai/dsh-app-boot': '0.2.2-rc.1',
+  '@deepseek-ai/dsh-config-editor': '0.2.2-rc.1',
+  '@deepseek-ai/dsh-settings': '0.2.2-rc.1',
+  '@deepseek-ai/dsh-typert-registry': '0.2.2-rc.1',
+  '@deepseek-ai/dsh-client-ui-chat': '0.2.2-rc.1',
+  '@deepseek-ai/dsh-client-ui-conversation': '0.2.2-rc.1',
+  '@deepseek-ai/dsh-client-ui-settings': '0.2.2-rc.1',
 }
 
 async function lockedPackageHost(root, home) {
@@ -52,7 +52,7 @@ async function lockedPackageHost(root, home) {
   await mkdir(path.dirname(installAnchor), { recursive: true })
   await writeFile(installAnchor, JSON.stringify({
     name: 'dsh-plugin-desktop',
-    version: '2.0.17',
+    version: '2.0.22-next',
     dependencies,
   }, null, 2) + '\n')
   return {

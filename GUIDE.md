@@ -70,7 +70,7 @@ npm test
 
 CI 按 `check → build → 比较 lib/ → test` 的顺序执行。提交源码改动时，生成产物必须与源码一致；不要在 build 前比较 `lib/`。
 
-持久化设置集成测试使用 DSH Desktop 的 Loader、ConfigEditor 和 SettingsForms。本机有 DSH Desktop 时，测试读取实际安装；GitHub Actions 则使用锁文件中的 DSH `0.2.0-rc.2` 依赖，并先应用 `test/fixtures/dsh-app-boot-0.2.0-rc.2.patch`，模拟 DSH Desktop 2.0.17 随附的宿主补丁。
+持久化设置集成测试使用 DSH Desktop 的 Loader、ConfigEditor 和 SettingsForms。本机有 DSH Desktop 时，测试读取实际安装；GitHub Actions 则使用锁文件中的 DSH `0.2.2-rc.1` 依赖，并先应用 `test/fixtures/dsh-app-boot-0.2.2-rc.1.patch`，模拟 DSH Desktop 2.0.22-next 随附的宿主补丁。补丁 fixture 必须与锁文件中的 `@deepseek-ai/dsh-app-boot` 版本一致，`test/ci-workflow.test.mjs` 对此断言；升级宿主时须随锁文件重新生成补丁。
 
 `npm run check` 包含三项检查：
 
@@ -103,8 +103,8 @@ node scripts/verify-settings-display-browser.mjs
 
 | 组件 | 已验证版本 |
 |---|---|
-| DSH Desktop | `2.0.17`（CI 验收基线）、`2.0.22-next`（本机验收） |
-| DSH runtime（`@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*`） | `0.2.0-rc.2`（CI 验收基线）、`0.2.2-rc.1`（本机验收） |
+| DSH Desktop | `2.0.22-next`（CI 与本机验收基线）、`2.0.17`（历史验收） |
+| DSH runtime（`@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*`） | `0.2.2-rc.1`（CI 与本机验收基线）、`0.2.0-rc.2`（历史验收） |
 | `@deepseek-ai/cordis` | `4.0.4`（2.0.17）、`4.1.0`（2.0.22-next） |
 
 `package.json` 中的 `peerDependencies` 给出允许范围；锁文件固定开发和验收所用版本。版本范围不能替代宿主契约检查：兼容性由实际宿主表面（host surface）决定，插件依赖宿主暴露的服务、导出和 Slot；宿主形状变化时 `npm run check` 会输出宿主漂移的 `DRIFT` 报告（不阻断构建），插件侧不变量被破坏时仍然失败。0.2.1-rc.2 的 `@deepseek-ai/dsh-api-gateway` 把 `ClientRemoteService` 从 `lib/client.js` 移到 `lib/client.browser.js`，契约表为这个实体登记两处候选位置，按登记顺序取安装应用实际携带者；两处都缺失时以宿主漂移报告，而不是硬失败。

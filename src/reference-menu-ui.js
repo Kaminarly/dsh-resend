@@ -1,6 +1,6 @@
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { MenuSurface, ReferenceIconRegular, IconChevronRightOutlineRegular, useAnchoredMaxHeight } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MenuSurface, ReferenceIconRegular, IconChevronRightOutlineRegular, useAnchoredMaxHeight } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Match Desktop's Trigger menu while retaining the temporary editor's own state. */
 export function ReferenceMenuView({ menu, t }) {

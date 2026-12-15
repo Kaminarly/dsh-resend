@@ -70,6 +70,13 @@ const fail = (message) => failures.push(message)
 // header), so a moving host version must not keep the build red.
 const driftFailures = []
 const drift = (message) => driftFailures.push(message)
+// Anchor location failures are a distinct drift class from a host member that
+// is genuinely gone. The client bundles are compact single-line, minified
+// output that the indentation-based entity locator cannot scope; reporting
+// those as "PRESENT member no longer declared" would claim a removal that was
+// never observed. Keep them explicitly labelled so a maintainer can tell
+// "could not read it" from "read it and it is missing".
+const anchor = (message) => driftFailures.push(`ANCHOR ${message}`)
 const report = (message) => {
   if (reporting) console.log(`  ${message}`)
 }
@@ -156,16 +163,6 @@ for (const entry of ENTITIES) {
   const text = sourceOf(file)
   const lines = linesOf(file)
   const region = entityRegion(lines, entity)
-  if (region === undefined) {
-    for (const member of present) {
-      presentCount += 1
-      drift(`PRESENT ${member} (${file}): no ${entity} declaration was found to scope it to, so this member cannot be asserted at all`)
-    }
-    absentCount += absent.length
-    drift(`scope marker missing: no declaration of ${entity} was found in ${file} — the assertions below it cannot be scoped, which is drift, not a pass`)
-    continue
-  }
-  report(`${entity} — ${file}:${region.start}..${region.end}`)
 
   if (service !== undefined) {
     // Scanned across the whole file, not just the region, because the host
@@ -174,11 +171,26 @@ for (const entry of ENTITIES) {
     // — so a region-only check would be red on a healthy host. The claim is
     // therefore narrow and is the one §3.1 needs: the file that declares the
     // entity still registers this name, and `ctx.inject` will still resolve.
-    const registered = new RegExp(`super\\([^)]*,\\s*["']${service}["']\\s*\\)|\\bprovide\\(\\s*["']${service}["']\\s*,`)
+    // 0.3.0 ships the client bundles minified with backtick strings
+    // (`super(ctx,\`slots\`)`, `provide(\`locale\`, ...)`), while the host
+    // packages still use double quotes; accept both spellings here.
+    const quoted = `["'\`]${escapeRegex(service)}["'\`]`
+    const registered = new RegExp(`super\\([^)]*,\\s*${quoted}\\s*\\)|\\bprovide\\(\\s*${quoted}\\s*,`)
     const hit = lines.findIndex((line) => registered.test(line))
     if (hit === -1) drift(`scope marker missing: ${file} no longer registers the service "${service}" that ${entity} is reached through (§3.1; ${usedBy})`)
     else report(`  service ${service} — ${file}:${hit + 1}`)
   }
+
+  if (region === undefined) {
+    for (const member of present) {
+      presentCount += 1
+      anchor(`PRESENT ${member} (${file}): anchor location failed — no ${entity} declaration was found to scope it to, so this member was not checked; this is not evidence that the host removed it`)
+    }
+    absentCount += absent.length
+    anchor(`scope marker missing: no declaration of ${entity} was found in ${file} — the member assertions could not be anchored; this is an anchor location failure, not a missing host member`)
+    continue
+  }
+  report(`${entity} — ${file}:${region.start}..${region.end}`)
 
   for (const member of present) {
     presentCount += 1
@@ -208,16 +220,16 @@ for (const entry of ENTITIES) {
 let catalogEntryCount = 0
 let standardPropCount = 0
 let ownerPropCount = 0
-const catalogLines = linesOf(SLOT_CATALOG.file)
+const catalogText = sourceOf(SLOT_CATALOG.file)
 
-if (catalogLines === undefined) {
+if (catalogText === undefined) {
   // Reported once, outside the loop: the loop's own assertions cannot be read off
   // a file that is not there, and skipping them silently is the vacuous green §12
   // rules out.
   drift(`catalog file missing: ${SLOT_CATALOG.file} — the slot entries this plugin registers against are declared there, so its absence is drift`)
 } else {
   for (const { slot, kind, standardProps, ownerProps } of SLOT_CATALOG.entries) {
-    const found = catalogEntries(catalogLines, slot)
+    const found = catalogEntries(catalogText, slot)
     if (found.length !== 1) {
       // Zero is the ordinary drift. More than one is the quieter failure: the
       // assertions below would be read off whichever entry came first, so a stale
@@ -238,20 +250,20 @@ if (catalogLines === undefined) {
     // `id`. Getting the wrong one is what makes a registration silently not mount.
     const cell = kind === 'keyed' ? 'a keyed cell' : kind === 'list' ? 'a list entry' : `a ${kind} registration`
     const at = `${SLOT_CATALOG.file}:${entry.start}`
-    const kindLine = entry.body.find((line) => /^\s*kind: /.test(line))
-    if (kindLine === undefined) drift(`catalog entry ${slot} (${at}): declares no kind — whether this plugin registers a keyed cell or a list entry is undecided`)
-    else if (!kindLine.includes(`"${kind}"`)) drift(`catalog entry ${slot} (${at}): declared as ${kindLine.trim()}, but this plugin registers ${cell} there`)
+    const kindValue = entry.body.match(/\bkind\s*:\s*["'`]([^"'`]+)["'`]/)?.[1]
+    if (kindValue === undefined) drift(`catalog entry ${slot} (${at}): declares no kind — whether this plugin registers a keyed cell or a list entry is undecided`)
+    else if (kindValue !== kind) drift(`catalog entry ${slot} (${at}): declared as kind: ${JSON.stringify(kindValue)}, but this plugin registers ${cell} there`)
 
-    const body = entry.body.join('\n')
-    if (!/^\s*standardProps: \[/m.test(body)) drift(`catalog entry ${slot} (${at}): declares no standardProps — this plugin's renderers destructure its props and would draw undefined`)
+    const body = entry.body
+    if (!/\bstandardProps\s*:\s*\[/.test(body)) drift(`catalog entry ${slot} (${at}): declares no standardProps — this plugin's renderers destructure its props and would draw undefined`)
     for (const prop of standardProps) {
       standardPropCount += 1
-      if (!new RegExp(`["']${escapeRegex(prop)}: [^"']*["']`).test(body)) drift(`catalog entry ${slot} (${at}): standardProps no longer delivers ${prop}`)
+      if (!new RegExp(`["'\`]${escapeRegex(prop)}: [^"'\`]*["'\`]`).test(body)) drift(`catalog entry ${slot} (${at}): standardProps no longer delivers ${prop}`)
     }
+    const ownerSection = body.match(/\bownerProps\s*:\s*\[([\s\S]*?)\]/)?.[1] ?? ''
     for (const prop of ownerProps) {
       ownerPropCount += 1
-      const owner = entry.body.find((line) => /^\s*ownerProps: /.test(line)) ?? ''
-      if (!owner.includes(`${prop}:`)) drift(`catalog entry ${slot} (${at}): ownerProps no longer carries ${prop} — the entry cannot find the message it belongs to`)
+      if (!ownerSection.includes(`${prop}:`)) drift(`catalog entry ${slot} (${at}): ownerProps no longer carries ${prop} — the entry cannot find the message it belongs to`)
     }
   }
 }
@@ -294,7 +306,12 @@ for (const { file, specifier, names, usedBy } of EXPORTS) {
   for (const name of names) {
     exportCount += 1
     const escaped = escapeRegex(name)
-    const listed = new RegExp(`export\\s*\\{[^}]*\\b${escaped}\\b`, 's').test(text) || new RegExp(`export\\s+(?:const|function|class|let|var)\\s+${escaped}\\b`).test(text)
+    // The host packages mix ESM (`export { X }`, `export const X`) with the
+    // compact client bundles' CommonJS-shaped `exports.X = X` tail, so all
+    // three are the same statement: the binding is exported by name.
+    const listed = new RegExp(`export\\s*\\{[^}]*\\b${escaped}\\b`, 's').test(text)
+      || new RegExp(`export\\s+(?:const|function|class|let|var)\\s+${escaped}\\b`).test(text)
+      || new RegExp(`\\bexports\\.${escaped}\\s*=`).test(text)
     // No `file:line` here: the failure is that the name is absent, so there is no
     // line to point at. The other diagnostics cite one because they have a hit.
     if (!listed) drift(`PRESENT export ${name} (${file}): ${packageName} no longer exports it, and ${usedBy} imports it by that name`)
@@ -312,11 +329,17 @@ for (const { file, specifier, names, usedBy } of EXPORTS) {
 // assertion is the plugin-side one below.
 
 for (const [field, value] of Object.entries(CHAIN_SEAT_SUPPLY)) {
+  if (field === 'bindings') {
+    if (!Array.isArray(value) || value.length === 0 || value.some((binding) => typeof binding !== 'string' || binding === '')) {
+      fail(`chain-seat supply table empty at ${field} — it would assert nothing, which is drift rather than a pass`)
+    }
+    continue
+  }
   if (typeof value !== 'string' || value === '') fail(`chain-seat supply table empty at ${field} — it would assert nothing, which is drift rather than a pass`)
 }
 const hostChatSource = sourceOf(CHAIN_SEAT_SUPPLY.hostFile)
 const chainSeatDeclared = hostChatSource !== undefined && new RegExp(
-  `["']${escapeRegex(CHAIN_SEAT_SUPPLY.chainSlot)}["']\\s*:\\s*\\{\\s*kind:\\s*["']chain["']`,
+  `["'\`]${escapeRegex(CHAIN_SEAT_SUPPLY.chainSlot)}["'\`]\\s*:\\s*\\{\\s*kind:\\s*["'\`]chain["'\`]`,
 ).test(hostChatSource)
 report(`chain seat ${CHAIN_SEAT_SUPPLY.chainSlot} ${chainSeatDeclared ? 'is' : 'is not'} declared in ${CHAIN_SEAT_SUPPLY.hostFile} — ${chainSeatDeclared ? 'the host user renderer requires the binding; the descriptor invariant below is load-bearing' : 'the host renderer no longer needs the binding, so a supplied stub is inert'}`)
 
@@ -433,8 +456,8 @@ if (scannedFiles === 0) {
 // altogether) has ground truth only in this gate's own tree; a foreign fixture
 // that names a file `src/client.js` without the client half is not a lost
 // invariant, so it is judged for what it contains and nothing more.
-const userRowKey = new RegExp(`key:\\s*["']${escapeRegex(CHAIN_SEAT_SUPPLY.entryKey)}["']`)
-const bindingProp = new RegExp(`${escapeRegex(CHAIN_SEAT_SUPPLY.binding)}\\s*:`)
+const userRowKey = new RegExp(`key:\\s*["'\`]${escapeRegex(CHAIN_SEAT_SUPPLY.entryKey)}["'\`]`)
+const bindingProps = CHAIN_SEAT_SUPPLY.bindings.map((binding) => ({ binding, pattern: new RegExp(`${escapeRegex(binding)}\\s*:`) }))
 let chainDescriptors = 0
 let userDescriptors = 0
 
@@ -445,12 +468,13 @@ for (const { relative, source } of scannedSources) {
     const region = source.slice(call.index, call.index + 2000)
     if (!userRowKey.test(region)) continue
     userDescriptors += 1
-    if (bindingProp.test(region)) {
+    const missing = bindingProps.filter(({ pattern }) => !pattern.test(region)).map(({ binding }) => binding)
+    if (missing.length === 0) {
       chainDescriptors += 1
-      report(`chain-seat supply ${relative} — the shadow user descriptor supplies ${CHAIN_SEAT_SUPPLY.binding}`)
+      report(`chain-seat supply ${relative} — the shadow user descriptor supplies ${CHAIN_SEAT_SUPPLY.bindings.join(' and ')}`)
     } else {
       fail(
-        `chain-seat supply ${relative} — the shadow user entry's register descriptor (key '${CHAIN_SEAT_SUPPLY.entryKey}') does not supply ${CHAIN_SEAT_SUPPLY.binding} under inject; since 0.2.2-rc.1 the host user renderer calls that binding, and a row without it dies in its crash boundary (slot entry crashed in '${CHAIN_SEAT_SUPPLY.slot}')`,
+        `chain-seat supply ${relative} — the shadow user entry's register descriptor (key '${CHAIN_SEAT_SUPPLY.entryKey}') does not supply ${missing.join(' and ')} under inject; the host user renderer calls ${missing.length === 1 ? 'that binding' : 'those bindings'}, and a row without ${missing.length === 1 ? 'it' : 'them'} dies in its crash boundary (slot entry crashed in '${CHAIN_SEAT_SUPPLY.slot}')`,
       )
     }
   }
@@ -474,12 +498,13 @@ if (failures.length > 0) {
 // silently never mounts, and the maintainer still gets to see it.
 if (driftFailures.length > 0) {
   for (const finding of driftFailures) console.warn(`check-host-contract: DRIFT ${finding}`)
+  const anchorCount = driftFailures.filter((finding) => finding.startsWith('ANCHOR ')).length
   console.warn(
-    `check-host-contract: ${driftFailures.length} drift finding(s) against ${app.describe()} — the installed host no longer matches the contract table. Non-blocking by design (host versions churn), but review: a missing slot or member can mean a row silently never mounts.`,
+    `check-host-contract: ${driftFailures.length} drift finding(s) against ${app.describe()} (${anchorCount} anchor location failure(s), ${driftFailures.length - anchorCount} other host drift finding(s)) — the installed host no longer matches the contract table. Non-blocking by design (host versions churn), but review: a missing slot or member can mean a row silently never mounts.`,
   )
   process.exit(0)
 }
 
 console.log(
-  `check-host-contract: OK — ${presentCount} present and ${absentCount} absent member(s) asserted across ${ENTITIES.length} scoped entities, plus ${exportCount} imported binding(s) and ${catalogEntryCount} catalog entry(ies) (${standardPropCount} standard, ${ownerPropCount} owner prop(s)); chain-seat supply: ${chainDescriptors} shadow user descriptor(s) supply ${CHAIN_SEAT_SUPPLY.binding}, host chain seat ${chainSeatDeclared ? 'declared' : 'absent (stub inert)'}, asserted against ${app.describe()}`,
+  `check-host-contract: OK — ${presentCount} present and ${absentCount} absent member(s) asserted across ${ENTITIES.length} scoped entities, plus ${exportCount} imported binding(s) and ${catalogEntryCount} catalog entry(ies) (${standardPropCount} standard, ${ownerPropCount} owner prop(s)); chain-seat supply: ${chainDescriptors} shadow user descriptor(s) supply ${CHAIN_SEAT_SUPPLY.bindings.join(' and ')}, host chain seat ${chainSeatDeclared ? 'declared' : 'absent (stub inert)'}, asserted against ${app.describe()}`,
 )

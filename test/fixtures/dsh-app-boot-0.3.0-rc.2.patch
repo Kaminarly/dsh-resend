@@ -1,0 +1,136 @@
+diff --git a/lib/index.js b/lib/index.js
+index c4e550d..9975fa4 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1674,7 +1674,14 @@ function prefixes(path) {
+ 	return canonical === configured ? [configured] : [configured, canonical];
+ }
+ function compileResolution(resolution) {
++	// Desktop owns one pinned official runtime. A shared Profile may contain
++	// another release hoisted by an optional bundle; it must not replace core
++	// services. CLI profiles retain upstream's local-package precedence.
++	const desktop = resolution.entries.some((entry) => entry.scope === "installation" &&
++		["dsh-desktop-next", "dsh-plugin-desktop-beta"].includes(entry.name));
+ 	return {
++		desktopPackages: new Set(desktop ? resolution.entries.filter((entry) => entry.scope === "installation" &&
++			/^@deepseek-ai\/(?:dsh(?:-.+)?|cordis(?:-plugin-.+)?|schemastery|cosmokit)$/.test(entry.name)).map((entry) => entry.name) : []),
+ 		entries: new Map(resolution.entries.map((entry) => [entry.name, {
+ 			...entry,
+ 			realDir: canonicalPath(entry.packageDir)
+@@ -1754,8 +1761,11 @@ function localPackageCandidate(searchPath, name, flavor) {
+ 		".node"
+ 	].some((extension) => existsSync(candidate + extension))) ? candidate : void 0;
+ }
++function importerDirectory(parent) {
++	return parent.endsWith(sep) || parent.endsWith("/") ? resolve(parent) : dirname(parent);
++}
+ function selfReferenceName(parent) {
+-	let current = dirname(parent);
++	let current = importerDirectory(parent);
+ 	while (true) {
+ 		const manifestPath = join(current, "package.json");
+ 		if (existsSync(manifestPath)) {
+@@ -1775,7 +1785,7 @@ function selfReferenceName(parent) {
+ 	}
+ }
+ function packageImportsTarget(parent, request, conditions) {
+-	let current = dirname(parent);
++	let current = importerDirectory(parent);
+ 	while (true) {
+ 		const manifestPath = join(current, "package.json");
+ 		if (existsSync(manifestPath)) {
+@@ -1905,6 +1915,9 @@ var ResolutionRouter = class {
+ 		this.nodeModulePaths = nodeModulePaths;
+ 		this.current = compileResolution(resolution);
+ 		this.linkedTargets = new Map(resolution.linkedRoots.map((root) => [root.name, root.realPath]));
++		if (resolution.profileDir !== void 0) {
++			for (const name of resolution.localPackageNames) if (!this.linkedTargets.has(name)) this.linkedTargets.set(name, canonicalPath(join(resolution.profileDir, "node_modules", name)));
++		}
+ 	}
+ 	replace(successor) {
+ 		const entries = new Map(successor.entries.map((entry) => [entry.name, entry]));
+@@ -1927,19 +1940,28 @@ var ResolutionRouter = class {
+ 		for (const [name, previous] of this.linkedTargets) {
+ 			const root = successor.linkedRoots.find((candidate) => candidate.name === name);
+ 			const entry = entries.get(name);
+-			const target = root?.realPath ?? (entry?.scope === "profile" ? canonicalPath(entry.packageDir) : void 0);
+-			if (target === void 0 || sameResolution(previous, target)) continue;
++			const localTarget = localPackageNames.has(name) && successor.profileDir !== void 0
++				? canonicalPath(join(successor.profileDir, "node_modules", name))
++				: void 0;
++			const target = root?.realPath ?? localTarget ?? (entry !== void 0 ? canonicalPath(entry.packageDir) : void 0);
++			if (target === void 0 || previous === target) continue;
+ 			moves.push([previous, target]);
+ 			targets.set(name, target);
+ 		}
+ 		if (rejected.length > 0) throw new ResolutionRestartRequired(rejected.join("; "));
+ 		const next = compileResolution(successor);
+ 		for (const { name, realPath } of successor.linkedRoots) targets.set(name, realPath);
++		if (successor.profileDir !== void 0) {
++			for (const name of localPackageNames) if (!targets.has(name)) targets.set(name, canonicalPath(join(successor.profileDir, "node_modules", name)));
++		}
+ 		this.linkedTargets = targets;
+ 		for (const [from, to] of moves) this.moved.record(from, to);
+ 		const current = [];
+ 		for (const entry of next.entries.values()) current.push(entry.realDir);
+ 		for (const root of successor.linkedRoots) current.push(root.realPath);
++		if (successor.profileDir !== void 0) {
++			for (const name of successor.localPackageNames) current.push(canonicalPath(join(successor.profileDir, "node_modules", name)));
++		}
+ 		this.moved.forget(current);
+ 		this.current = next;
+ 	}
+@@ -1987,6 +2009,11 @@ var ResolutionRouter = class {
+ 		const memo = layer.kind === "profile" && (cjs === void 0 || cjs.cacheable);
+ 		const name = barePackageName(request);
+ 		if (name === void 0) return void 0;
++		if (resolution.desktopPackages.has(name)) {
++			const state = { route: { kind: "interception", entry: resolution.entries.get(name), after: layer.after } };
++			if (memo) requests.set(request, state);
++			return state;
++		}
+ 		if (parentRoutes.selfReferenceName === void 0 || !memo) parentRoutes.selfReferenceName = selfReferenceName(parent);
+ 		if (parentRoutes.selfReferenceName === name || parentRoutes.selfReferenceName === null) {
+ 			const state = { route: { kind: "native" } };
+@@ -2048,7 +2075,7 @@ var ResolutionRouter = class {
+ 	routeLinked(request, name, parent, resolution, flavor, cjs) {
+ 		const target = resolution.entries.get(name);
+ 		if (target === void 0) return { route: { kind: "native" } };
+-		const ancestors = this.nodeModulePaths(dirname(parent));
++		const ancestors = this.nodeModulePaths(importerDirectory(parent));
+ 		const ancestorSet = new Set(ancestors);
+ 		const searchPaths = flavor === "esm" ? ancestors : createRequire(parent).resolve.paths(name);
+ 		for (const searchPath of searchPaths) {
+@@ -2104,6 +2131,8 @@ var ResolutionRouter = class {
+ 		const name = barePackageName(request);
+ 		const { layer } = parentRoutes;
+ 		if (name === void 0 || layer.kind !== "profile" || !layer.active || !resolution.localPackageNames.has(name)) return void 0;
++		// Desktop: a core package of the pinned runtime is never a Profile-local package.
++		if (resolution.desktopPackages.has(name)) return void 0;
+ 		const state = { route: { kind: "native" } };
+ 		parentRoutes.requests.set(request, state);
+ 		return state;
+@@ -3020,6 +3049,12 @@ function packageDirFromAnchor(anchor, packageName) {
+ * @returns the bundle package's absolute directory.
+ */
+ function resolveBundleDir(binName, packageName, installAnchor, profileDir) {
++	// A desktop on-demand bundle belongs to this Profile, including in a hoisted development checkout.
++	if (existsSync(installAnchor) && readPackageManifest(installAnchor).dsh?.profileOnlyBundles?.includes(packageName)) {
++		const dir = join(profileDir, "node_modules", packageName);
++		if (existsSync(join(dir, "package.json"))) return dir;
++		throw new Error(`${binName}: bundle ${JSON.stringify(packageName)} is not installed in ${profileDir}`);
++	}
+ 	for (const anchor of [installAnchor, join(profileDir, "package.json")]) {
+ 		const dir = packageDirFromAnchor(anchor, packageName);
+ 		if (dir !== void 0) return dir;
+@@ -3155,6 +3190,10 @@ function readBundlePatches(binName, context, initialProfile) {
+ * @throws When a present patch file or any overlay file is missing, unreadable, or not a patch list.
+ */
+ function readProfilePatches(binName, context, initialProfile) {
++	// Embedded launchers own their filtered bundle graph and final platform overlays.
++	// A pending patch document still has to reach them: the config editor composes
++	// its edit before persisting it, and judges the write against that composition.
++	if (context.readPatches !== void 0) return structuredClone(context.readPatches(initialProfile?.patches));
+ 	const patches = structuredClone([
+ 		...readBundlePatches(binName, context, initialProfile),
+ 		...initialProfile?.patches ?? loadOptionalPatches(binName, context.patchPath) ?? [],

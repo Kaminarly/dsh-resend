@@ -17,7 +17,7 @@
  * component and not a hook.
  */
 import { Component, createElement, Fragment } from 'react'
-import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { IconAction, UIStyles } from './ui.js'
 // The plugin's name is spelled once, in the descriptor table (`./typert.js`), and
 // every diagnostic from this half carries it.

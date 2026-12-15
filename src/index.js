@@ -17,6 +17,7 @@ import { ENDPOINT, endpointOf, SERVICE } from './typert.js'
 import { ResendService } from './resend.js'
 import { TYPERT } from './typert.host.js'
 import Schema from '@deepseek-ai/schemastery'
+import { Context } from '@deepseek-ai/cordis'
 
 /** Live fields update in place through the Loader; the chat client never remounts. */
 export const Config = Schema.object({
@@ -96,7 +97,7 @@ export async function apply(ctx) {
     .filter((descriptor) => descriptor.service === SERVICE)
     .map(endpointOf)
 
-  ctx.root.logger?.('dsh-resend')?.info(
+  ctx[Context.root].logger?.('dsh-resend')?.info(
     `dsh-resend host half loaded — Remote endpoints registered: ${endpoints.join(', ') || 'none'}. ` +
       `${ENDPOINT} resolves its target, its range and its resend text from a covering log read, then writes the rewind as one ` +
       `pair — the audit claim (compaction/prune) and its carrier (user/message) — validated together before either append and ` +

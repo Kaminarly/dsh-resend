@@ -18,6 +18,8 @@
  * descriptor, then read the registration back from the registry).
  */
 
+import { Context } from '@deepseek-ai/cordis'
+
 /**
  * Resolve one host service by the key the host registers it under.
  * @param ctx - the host context.
@@ -62,5 +64,5 @@ export function asArray(value) {
  * @param detail - what happened, in the host's own words.
  */
 export function logWarning(ctx, detail) {
-  ctx.root.logger?.('dsh-resend')?.warn(`dsh-resend: ${detail}`)
+  ctx[Context.root]?.logger?.('dsh-resend')?.warn(`dsh-resend: ${detail}`)
 }

@@ -15,7 +15,7 @@
  * wait for acceptance; chat surfaces keep their previous saved behavior.
  */
 import { createElement } from 'react'
-import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { UIStyles } from './ui.js'
 import { PREFERENCE_FIELDS, usePreferences } from './preferences.js'
 import { StorageCleanup } from './storage-cleanup-ui.js'

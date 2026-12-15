@@ -4,12 +4,15 @@
  * Three rules shape this file, and each of them is a defect the reference
  * implementation paid for:
  *
- * 1. **The fixture session is the REAL `Session` class** (`@deepseek-ai/dsh-session`),
- *    built through the real `append` API, so the surface, the replacement
- *    splice and every pre-write rule in play are the host's own — a stub whose
- *    `append` always accepts turns "the rules were respected" into a claim that
- *    can never fail (spec §13.2 #17, §16.3). The suite also folds this log with
- *    the official `foldSurface`, which is what the plugin does.
+ * 1. **The fixture session is the REAL `Session` class**
+ *    (`@deepseek-ai/dsh-session-store`), constructed through `Session.fromData`
+ *    over writable Session data bound to a real `sessionData` service
+ *    (`@deepseek-ai/dsh-session-data`), and built through the real `append`
+ *    API, so the surface, the replacement splice and every pre-write rule in
+ *    play are the host's own — a stub whose `append` always accepts turns "the
+ *    rules were respected" into a claim that can never fail (spec §13.2 #17,
+ *    §16.3). The suite also folds this log with the official `foldSurface`,
+ *    which is what the plugin does.
  * 2. **The fake mirrors the production host's generation by default** (§13.2
  *    #16): the session exposes `snapshotEvents()` / `eventAt()` and NO `events`
  *    member, and route (2)'s double returns WHAT the host returns —
@@ -36,7 +39,9 @@
  * afterwards is the only acceptance signal there is (spec §16.2).
  */
 import { Context, Service } from '@deepseek-ai/cordis'
-import { Session } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
+import { checkSessionLog } from '@deepseek-ai/dsh-session'
+import { ArraySessionData, SessionDataService } from '@deepseek-ai/dsh-session-data'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 
@@ -49,6 +54,59 @@ export const SECOND_REPLY = 'second reply'
 
 /** The default fixture session id. */
 export const SESSION_ID = 'session-1'
+
+/**
+ * The fixture `sessionData` provider: an in-memory `SessionDataService` whose
+ * created data is writable array data bound to the service itself, exactly the
+ * shape the 0.3.0 data layer prescribes for tests (the session-data guides'
+ * mounted Memory provider pattern). `open` refuses like the host's persistence
+ * seam does when nothing is stored; the fixtures never open stored data.
+ */
+class FixtureSessionDataService extends SessionDataService {
+  async createData(header, options) {
+    return new ArraySessionData(checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot'), this)
+  }
+
+  async open(id) {
+    const error = new Error(`session "${id}" is not stored`)
+    error.name = 'SessionPersistenceNotFoundError'
+    throw error
+  }
+}
+
+/**
+ * One mounted `sessionData` service for the whole module's fixtures. Fixture
+ * factories stay synchronous — the suite builds sessions inside plain expressions
+ * — so each fixture constructs its array data directly against this mounted
+ * service (the upgrade guide's test pattern) instead of awaiting `create`.
+ * State cells are per data view, so fixtures never share state with each other.
+ *
+ * Since 0.3.0 a projection/state read goes through the data's BOUND service
+ * (`session.readonlyView().getState(key)`), so the fixture service also carries
+ * the shipped projection registry and token meter: a fixture session can then
+ * fold `contextPressure` exactly as a store-owned session does on the real host.
+ */
+const fixtureDataRoot = new Context()
+await fixtureDataRoot.plugin(FixtureSessionDataService)
+await fixtureDataRoot.plugin(SessionProjectionRegistry)
+await fixtureDataRoot.plugin(TokenMeter)
+const fixtureSessionData = fixtureDataRoot.sessionData
+
+/**
+ * Construct a real detached `Session` over fresh writable data, the 0.3.0
+ * replacement for the removed `Session.create` factories: data first, then
+ * `Session.fromData`. A borrowed `seed` replays through the host's own
+ * validation; a non-empty unseeded log still receives the host's
+ * `session/end-seed` marker, exactly as the old factory wrote it.
+ * @param sessionId - the session identity to create it under.
+ * @param options - `{ seed, header }`: borrowed seed events and an explicit
+ *   complete header; both omitted creates a fresh current-format session.
+ * @returns a real `Session`.
+ */
+export function fixtureSession(sessionId = SESSION_ID, { seed, header } = {}) {
+  const data = new ArraySessionData(checkSessionLog(sessionId, header, seed, undefined, 'snapshot'), fixtureSessionData)
+  return Session.fromData(data, { mode: 'create' })
+}
 
 /**
  * Append one user message the way a real turn does — a real prompt, so the
@@ -88,7 +146,7 @@ export function appendReply(session, { id, text, turn = 1, step = 1 }) {
  * @returns a real `Session`.
  */
 export function sessionFixture(sessionId = SESSION_ID) {
-  const session = Session.create(sessionId)
+  const session = fixtureSession(sessionId)
   appendUser(session, { id: 'u1', text: FIRST_PROMPT })
   appendReply(session, { id: 'a1', text: FIRST_REPLY, turn: 1 })
   appendUser(session, { id: 'u2', text: SECOND_PROMPT })
@@ -144,7 +202,7 @@ export function appendRewindPair(session, plan, { id = 'dsh-resend-edit-fixture'
  * @returns a real `Session` the measurement planner can fold.
  */
 export function measuredFixture(sessionId = SESSION_ID) {
-  const session = Session.create(sessionId)
+  const session = fixtureSession(sessionId)
   appendUser(session, { id: 'u1', text: FIRST_PROMPT })
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
@@ -216,7 +274,7 @@ export function foreignRewindFixture(sessionId = SESSION_ID) {
  * @returns `{ session, carrierSeq: 7 }`.
  */
 export function middleRewoundFixture(sessionId = SESSION_ID) {
-  const session = Session.create(sessionId)
+  const session = fixtureSession(sessionId)
   appendUser(session, { id: 'u1', text: 'prompt one' })
   appendReply(session, { id: 'a1', text: 'reply one', turn: 1 })
   appendUser(session, { id: 'u2', text: 'prompt two' })
@@ -568,6 +626,10 @@ export function agentDoubles(state) {
 export async function plugHostDoubles(ctx, state) {
   const { Sessions, Agents, SessionQuery, SessionPersistence, Locale } = hostDoubles(state)
   for (const service of [Sessions, Agents, SessionQuery, SessionPersistence, Locale]) await ctx.plugin(service)
+  // Since 0.3.0 the projection registry holds its state cells on `sessionData`
+  // and the meter registers its projections on the registry, so the data
+  // service mounts first and the two shipped services follow in inject order.
+  await ctx.plugin(FixtureSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(TokenMeter)
 }

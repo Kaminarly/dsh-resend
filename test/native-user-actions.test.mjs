@@ -45,13 +45,14 @@ const original = memo(({ node, t, renderMessageImages, openFile, openSkill, rend
   actions: (text) => createElement(Actions, { text, time: node.data.time, t }),
 }))
 
-async function mounted(Original = original) {
+async function mounted(Original = original, overrides = {}) {
   const seen = []
   const remote = { resend: { conversation: async () => ({ ok: true, value: { ok: true, value: { userSeqs: [2], lastUserSeq: 2, assistantSeqs: [] } } }) } }
   const Surface = face.userMessageSurface(Original, face.createResendOperations(remote), readyPreferences(face), (key) => '宿主:' + key)
   const fallback = (hostProps) => createElement(Original, { ...hostProps, t: (key) => '宿主:' + key })
   const dom = await renderDom(createElement(face.withPanelBoundary(Surface, 'panel.error.userActions', undefined, fallback), {
     ...props, renderMessageImages: () => createElement('span', { 'data-image': true }, '图片'), openFile: (path) => seen.push(path), openSkill() {},
+    ...overrides,
   }))
   return { ...dom, seen }
 }
@@ -112,12 +113,15 @@ describe('user actions stay in the original host message', () => {
     expect(seat()[0].options.priority).toBe(-1)
     // The renderer merges the entry's `inject` extras into the row props:
     // since 0.2.2-rc.1 the host user renderer calls the `renderSlotChain`
-    // binding, so the descriptor must keep supplying it — the guard for the
-    // `renderSlotChain is not a function` crash in the row's crash boundary.
+    // binding and since 0.3.0 it also calls `renderSlot` for the user-actions
+    // list slot, so the descriptor must keep supplying both — the guard for the
+    // `renderSlot is not a function` crash in the row's crash boundary.
     const extras = seat()[0].options.inject('s')
     expect(typeof extras.readInput).toBe('function')
     expect(typeof extras.renderSlotChain).toBe('function')
     expect(extras.renderSlotChain('conversation.chat.user.before', { source: null, kind: 'user' }, { fallback: null })).toBeNull()
+    expect(typeof extras.renderSlot).toBe('function')
+    expect(extras.renderSlot('conversation.chat.user-actions', { messageId: 'm-2' })).toBeNull()
     composition.record.replaceHostUser(undefined)
     expect(seat()).toHaveLength(0)
     await fiber.dispose()
@@ -144,11 +148,27 @@ it.skipIf(!app)('the installed host renderer preserves the actions callback and 
     react: React, react_jsx_runtime: jsxRuntime, UserStyleBubble: Bubble, MessageIconActions: Actions,
     MessageItem_module_css_default: { actions: 'host-actions' },
   })
-  const dom = await mounted(Original)
+  // The installed 0.3.0 user renderer calls `renderSlot` whenever the node
+  // carries a messageId. The shadow registration's inject supplies that
+  // binding; render through the real host component with the same merged
+  // extras a slot owner would hand it, and prove the edit entry still appears.
+  const composition = await clientComposition()
+  const fiber = composition.ctx.plugin(clientHalf().exports)
+  await fiber
+  const registration = composition.record.mounts.find((entry) => entry.options.key === 'user')
+  const extras = registration.options.inject('s')
+  const hostUser = { ...user, data: { ...user.data, messageId: 'm-2' } }
+  const renderedSlots = []
+  const dom = await mounted(Original, {
+    node: hostUser,
+    ...extras,
+    renderSlot: (slot, owner) => { renderedSlots.push([slot, owner]); return null },
+  })
   try {
     const buttons = dom.container.querySelector('[data-original-actions]').querySelectorAll('button')
     expect(buttons[1].getAttribute('aria-label')).toBe('row.edit')
     expect(dom.container.querySelector('[data-original-bubble]')).not.toBeNull()
+    expect(renderedSlots).toEqual([['conversation.chat.user-actions', { messageId: 'm-2' }]])
     const actionsStart = source.indexOf('function MessageIconActions(')
     const actionsEnd = source.indexOf('function contentParts(', actionsStart)
     expect(actionsStart).toBeGreaterThan(0)
@@ -162,5 +182,5 @@ it.skipIf(!app)('the installed host renderer preserves the actions callback and 
     const copyAt = actionsSource.indexOf('IconCopyOutlineRegular')
     expect(copyAt).toBeGreaterThan(0)
     expect(actionsSource.slice(copyAt)).toMatch(/,\s*extraActions\s*,/)
-  } finally { await dom.cleanup(); app.close?.() }
+  } finally { await dom.cleanup(); await fiber.dispose(); app.close?.() }
 })

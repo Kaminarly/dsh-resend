@@ -1,6 +1,6 @@
 /** Host controls and theme tokens shared by every plugin surface. */
 import { createElement } from 'react'
-import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 export function IconAction({ label, tooltip = label, icon: Icon, reason, disabled = false, primary = false, showLabel = false, ...props }) {
   const locked = disabled || reason !== undefined

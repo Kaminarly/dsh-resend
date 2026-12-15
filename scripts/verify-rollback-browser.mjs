@@ -8,10 +8,9 @@ import { tmpdir } from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
 import { chromium } from 'playwright'
-import { Session } from '@deepseek-ai/dsh-session'
 import { startPreviewServer } from './preview-ui.mjs'
 import { hostComposition, dispatchToHost } from '../test/helpers/gateway.mjs'
-import { hostState, agentDoubles, SESSION_ID, sessionFixture, auditCount } from '../test/helpers/host.mjs'
+import { hostState, agentDoubles, fixtureSession, SESSION_ID, sessionFixture, auditCount } from '../test/helpers/host.mjs'
 
 const output = new URL('../output/playwright/',import.meta.url)
 await fs.mkdir(output,{recursive:true})
@@ -27,7 +26,7 @@ async function workspace(entry,{agent='accepting',boundaries=false,empty=false,n
   const home=await fs.mkdtemp(path.join(tmpdir(),'rollback-browser-'))
   const cwd=path.join(home,'work'),dataHome=path.join(home,'data')
   await fs.mkdir(cwd)
-  const session=Session.create(SESSION_ID,sessionFixture().snapshotEvents(),{version:4,id:SESSION_ID,createdAt:0,isSeeded:false,cwd})
+  const session=fixtureSession(SESSION_ID,{seed:sessionFixture().snapshotEvents(),header:{version:4,id:SESSION_ID,createdAt:0,isSeeded:false,cwd}})
   const state=hostState({session,agent:entry==='history'?'deaf':agent})
   let host=await hostComposition({host:state,dataHome})
   const hosts=[host],calls=[]
@@ -97,7 +96,7 @@ async function workspace(entry,{agent='accepting',boundaries=false,empty=false,n
   const disk=async name=>fs.readFile(path.join(cwd,name)).catch(e=>{if(e.code==='ENOENT')return null;throw e})
   const select=async(panel,names)=>{
     for(const row of await panel.locator('li[data-path]').all()) {
-      const input=row.locator('input');if(await input.count() && await input.isEnabled()) await input.setChecked(names.includes(await row.getAttribute('data-path')))
+      const input=row.locator('input');if(await input.count() && await input.isEnabled()) await input.setChecked(names.includes(await row.getAttribute('data-path')),{force:true})
     }
   }
   const restore=async panel=>panel.getByRole('button',{name:entry==='history'?/^还原 \d+ 个文件$/:/^还原 \d+ 个文件并继续$/}).click()
@@ -284,7 +283,7 @@ try {
         assert.equal(await dialog.locator('.dsh-resend-content-number').first().textContent(),'1')
         const bounds=await dialog.boundingBox()
         assert.ok(bounds.x>=0 && bounds.x+bounds.width<=width+1)
-        assert.ok(bounds.y>=0 && bounds.y+bounds.height<=900)
+        assert.ok(bounds.y>=0 && bounds.y+bounds.height<=900, JSON.stringify({bounds,width,dark}))
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
         await page.screenshot({path:path.join(new URL(output).pathname.replace(/^\/([A-Z]:)/,'$1'),`restored-content-${entry}-${width}.png`)})
         await page.keyboard.press('Escape')

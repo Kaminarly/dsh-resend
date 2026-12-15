@@ -189,10 +189,40 @@ describe('check-host-contract: the table is §12’s table', () => {
     expect(CHAIN_SEAT_SUPPLY.slot).toBe('conversation.chat.node')
     expect(CHAIN_SEAT_SUPPLY.entryKey).toBe('user')
     expect(CHAIN_SEAT_SUPPLY.chainSlot).toBe('conversation.chat.user.before')
+    expect(CHAIN_SEAT_SUPPLY.bindings).toEqual(['renderSlotChain', 'renderSlot'])
     expect(CHAIN_SEAT_SUPPLY.binding).toBe('renderSlotChain')
     expect(CHAIN_SEAT_SUPPLY.hostFile).toBe('node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js')
     // The gate is wired to the table, not merely able to call it.
     expect(realFile('scripts/check-host-contract.mjs')).toContain('CHAIN_SEAT_SUPPLY')
+  })
+
+  it('registers the 0.3.0-rc.2 moves on the new packages and entries', () => {
+    // 0.3.0-rc.2 moved Session/SurfaceManager/SessionStore and foldSurface out
+    // of dsh-session, and moved the client primitive values behind /client.
+    // The table must name the surfaces the plugin actually imports.
+    for (const entity of ['Session', 'SurfaceManager', 'SessionStore']) {
+      const entries = ENTITIES.filter((entry) => entry.entity === entity)
+      expect(entries.length, entity).toBeGreaterThan(0)
+      // `Session` also names the client-side session object; the host package
+      // move is about the rows that read the host entity.
+      const hostEntries = entries.filter((entry) => !entry.file.includes('dsh-api-session-controller'))
+      expect(hostEntries.length, entity).toBeGreaterThan(0)
+      for (const entry of hostEntries) expect(entry.file, entity).toBe('node_modules/@deepseek-ai/dsh-session-store/lib/index.js')
+    }
+    const fold = EXPORTS.find((entry) => entry.names.includes('foldSurface'))
+    expect(fold.file).toBe('node_modules/@deepseek-ai/dsh-session-store/lib/index.js')
+    expect(fold.specifier).toBe('@deepseek-ai/dsh-session-store')
+    expect(EXPORTS.some((entry) => entry.file === 'node_modules/@deepseek-ai/dsh-session/lib/index.js' && entry.names.includes('foldSurface'))).toBe(false)
+
+    const primitives = EXPORTS.find((entry) => entry.specifier.includes('dsh-client-ui-primitives'))
+    expect(primitives.file).toBe('node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/client.js')
+    expect(primitives.specifier).toBe('@deepseek-ai/dsh-client-ui-primitives/client')
+    // Names the plugin imports that the old entry omitted, plus the removed
+    // rankByName that must not come back to the table.
+    for (const name of ['Checkbox', 'FileTypeIcon', 'IconCheckOutlineRegular', 'IconShieldOutlineRegular', 'Modal']) {
+      expect(primitives.names, name).toContain(name)
+    }
+    expect(primitives.names).not.toContain('rankByName')
   })
 })
 
@@ -216,6 +246,28 @@ describe('check-host-contract: a well-formed host passes', () => {
     const result = gateAgainstPacked('packed-healthy', hostFixture())
     expect(result.status, output(result)).toBe(0)
     expect(result.stdout).toContain('packed app')
+  })
+
+  it('reads the 0.3.0-rc.2 compact backtick catalog and exports.X= tail', () => {
+    const files = hostFixture()
+    const compact = SLOT_CATALOG.entries
+      .map(({ slot, kind, standardProps, ownerProps }) => {
+        const owners = ownerProps.length > 0 ? `ownerProps:[\`interface Owner { ${ownerProps.join(': string, ')}: string }\`]` : 'ownerProps:[]'
+        const props = standardProps.map((prop) => `\`${prop}: Prop\``).join(',')
+        return `{key:\`${slot}\`,kind:\`${kind}\`,${owners},standardProps:[${props}],source:\`client/contract/slots.ts:1\`}`
+      })
+      .join(',')
+    files[SLOT_CATALOG.file] = `const catalog=[${compact}];\n`
+
+    const primitivesFile = 'node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/client.js'
+    files[primitivesFile] = files[primitivesFile].replace(/export \{([^}]*)\};/, (_, names) => names.split(',').map((name) => {
+      const binding = name.trim()
+      return `exports.${binding}=${binding};`
+    }).join(''))
+
+    const result = gateAgainst('compact-backtick-host', files)
+    expect(result.status, output(result)).toBe(0)
+    expect(result.stderr).not.toContain('DRIFT')
   })
 
   it('says which shape and which line satisfied each assertion, under --report', () => {
@@ -294,7 +346,7 @@ describe('check-host-contract: the resurrection alarms', () => {
       expect(result.status, output(result)).toBe(0)
       expect(result.stderr).toContain('ABSENT events')
       expect(result.stderr, output(result)).toContain(`as a ${shape.reportedAs}`)
-      expect(result.stderr).toMatch(/dsh-session\/lib\/index\.js:\d+/)
+      expect(result.stderr).toMatch(/dsh-session-store\/lib\/index\.js:\d+/)
     })
   }
 
@@ -314,6 +366,23 @@ describe('check-host-contract: the resurrection alarms', () => {
     files[controller] = splice(files[controller], '\tscope(id) {', '\tevents = new WireEventStream()\n\n\tscope(id) {', 'the client scope member')
     const result = gateAgainst('controller-events-ok', files)
     expect(result.status, output(result)).toBe(0)
+  })
+
+  it('accepts backtick service registrations as 0.3.0 client bundles write them', () => {
+    const files = hostFixture()
+    const file = 'node_modules/@deepseek-ai/dsh-token-meter/lib/index.js'
+    files[file] = splice(files[file], 'super(ctx, "tokenMeter")', 'super(ctx, `tokenMeter`)', 'a backtick service registration')
+    const result = gateAgainst('service-backtick', files)
+    expect(result.status, output(result)).toBe(0)
+    expect(result.stderr).not.toContain('tokenMeter')
+  })
+
+  it('reports the chain seat as declared when the 0.3.0 chat source writes backticks', () => {
+    const files = hostFixture()
+    files[CHAIN_SEAT_SUPPLY.hostFile] = 'const children = {"conversation.chat.user.before":{kind:`chain`,scope:`session`}};\n'
+    const result = gateAgainst('chain-seat-backtick', files, ['--report'])
+    expect(result.status, output(result)).toBe(0)
+    expect(result.stdout).toContain('chain seat conversation.chat.user.before is declared')
   })
 
   it('does not confuse two entities that share a member name', () => {
@@ -399,7 +468,28 @@ describe('check-host-contract: host drift is reported, not silently passed', () 
     files[file] = files[file].replace('var TokenMeter = class TokenMeter extends Service {', 'var MeterRack = class MeterRack extends Service {')
     const result = gateAgainst('entity-renamed', files)
     expect(result.status, output(result)).toBe(0)
-    expect(result.stderr).toContain(`DRIFT scope marker missing: no declaration of TokenMeter was found in ${file}`)
+    expect(result.stderr).toContain(`DRIFT ANCHOR scope marker missing: no declaration of TokenMeter was found in ${file}`)
+    expect(result.stderr).toContain('anchor location failure, not a missing host member')
+    // The class is renamed, but its members are still declared: this is not a
+    // missing host member, and must not be reported as one.
+    expect(result.stderr).not.toMatch(/DRIFT PRESENT measure/)
+    expect(result.stderr).not.toContain('no longer declares it')
+  })
+
+  it('distinguishes an unreachable anchor from a genuinely missing member', () => {
+    const file = 'node_modules/@deepseek-ai/dsh-token-meter/lib/index.js'
+    const anchorFiles = hostFixture()
+    anchorFiles[file] = anchorFiles[file].replace('var TokenMeter = class TokenMeter extends Service {', 'var MeterRack = class MeterRack extends Service {')
+    const anchorResult = gateAgainst('anchor-vs-missing-anchor', anchorFiles)
+    expect(anchorResult.status, output(anchorResult)).toBe(0)
+    expect(anchorResult.stderr).toMatch(/DRIFT ANCHOR PRESENT measure/)
+    expect(anchorResult.stderr).not.toMatch(/DRIFT PRESENT measure/)
+
+    const missingResult = gateAgainst('anchor-vs-missing-member', hostFixture({ omitMembers: ['TokenMeter.measure'] }))
+    expect(missingResult.status, output(missingResult)).toBe(0)
+    expect(missingResult.stderr).toMatch(/DRIFT PRESENT measure/)
+    expect(missingResult.stderr).toContain('no longer declares it')
+    expect(missingResult.stderr).not.toContain('ANCHOR')
   })
 
   it('reports drift when the service name the plugin injects is renamed away', () => {
@@ -541,7 +631,7 @@ describe('check-host-contract: the plugin-side invariant', () => {
     expect(result.stdout).toContain('check-host-contract: OK')
     // The own tree must carry the invariant: src/client.js and the committed
     // lib/client.bundle.js each key the user row, so both must supply.
-    expect(result.stdout).toContain('2 shadow user descriptor(s) supply renderSlotChain')
+    expect(result.stdout).toContain('2 shadow user descriptor(s) supply renderSlotChain and renderSlot')
   })
 
   it('fails with file:line when a src/ file reads a legacy event-view member', () => {
@@ -615,32 +705,43 @@ describe('check-host-contract: the plugin-side invariant', () => {
 
   describe('the chain-seat supply invariant', () => {
     /**
-     * A client half whose shadow user descriptor either keeps or drops the
-     * binding the 0.2.2-rc.1 renderer requires of it.
-     * @param withBinding - whether the descriptor supplies `renderSlotChain`.
+     * A client half whose shadow user descriptor keeps or drops each binding
+     * the host user renderer calls: the 0.2.2-rc.1 chain seat and the 0.3.0
+     * `conversation.chat.user-actions` list slot.
+     * @param options - which of `renderSlotChain` / `renderSlot` to supply.
      */
-    const clientHalf = (withBinding) => [
+    const clientHalf = ({ renderSlotChain = true, renderSlot = true } = {}) => [
       'export const reconcile = (inputScope) => {',
       '  inputScope.slots.register({',
       "    name: 'conversation.chat.node', key: 'user', locale: 'dsh-resend',",
       "    inject: (sessionId) => ({ readInput: () => inputScope.conversation?.input }),",
-      ...(withBinding ? ['    renderSlotChain: () => null,'] : []),
+      ...(renderSlotChain ? ['    renderSlotChain: () => null,'] : []),
+      ...(renderSlot ? ['    renderSlot: () => null,'] : []),
       '  })',
       '}',
     ].join('\n') + '\n'
 
     it('passes when the client half supplies the chain-seat renderer', () => {
-      const result = against('plugin-chain-ok', { ...tree(), 'src/client.js': clientHalf(true) })
+      const result = against('plugin-chain-ok', { ...tree(), 'src/client.js': clientHalf() })
       expect(result.status, output(result)).toBe(0)
-      expect(result.stdout).toContain('1 shadow user descriptor(s) supply renderSlotChain')
+      expect(result.stdout).toContain('1 shadow user descriptor(s) supply renderSlotChain and renderSlot')
     })
 
-    it('goes red when the descriptor stops supplying the binding', () => {
-      const result = against('plugin-chain-gone', { ...tree(), 'src/client.js': clientHalf(false) })
+    it('goes red when the descriptor stops supplying the chain-seat binding', () => {
+      const result = against('plugin-chain-gone', { ...tree(), 'src/client.js': clientHalf({ renderSlotChain: false }) })
       expect(result.status, output(result)).toBe(1)
       expect(result.stderr).toContain('chain-seat supply src/client.js')
       expect(result.stderr).toContain('renderSlotChain')
       expect(result.stderr).toContain('slot entry crashed')
+    })
+
+    it('goes red when the descriptor stops supplying renderSlot', () => {
+      const result = against('plugin-render-slot-gone', { ...tree(), 'src/client.js': clientHalf({ renderSlot: false }) })
+      expect(result.status, output(result)).toBe(1)
+      expect(result.stderr).toContain('chain-seat supply src/client.js')
+      expect(result.stderr).toContain('renderSlot')
+      expect(result.stderr).toContain('slot entry crashed')
+      expect(result.stderr).not.toContain('renderSlotChain')
     })
 
     it('judges a foreign tree for what it contains: no descriptor, no vacuous alarm', () => {
@@ -705,7 +806,7 @@ describe.runIf(installed !== undefined && installed.kind === 'dir')('check-host-
 
   it('reports drift when Session.events is bolted back onto real host source', () => {
     const dir = copyOfInstalledContract('installed-resurrect')
-    const file = path.join(dir, 'node_modules/@deepseek-ai/dsh-session/lib/index.js')
+    const file = path.join(dir, 'node_modules/@deepseek-ai/dsh-session-store/lib/index.js')
     writeFileSync(file, `${readFileSync(file, 'utf8')}\nObject.defineProperty(Session.prototype, "events", {\n\tget() {\n\t\treturn []\n\t},\n});\n`)
     const result = runGate([], { DSH_APP_ROOT: dir })
     expect(result.status, output(result)).toBe(0)

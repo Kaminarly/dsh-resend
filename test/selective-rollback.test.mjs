@@ -3,9 +3,8 @@ import { afterEach, expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile, readFile, readdir, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Session } from '@deepseek-ai/dsh-session'
 import { dispatchToHost, hostComposition } from './helpers/gateway.mjs'
-import { appendUser, hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
+import { appendUser, fixtureSession, hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
 
 const cleanups = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
@@ -15,7 +14,7 @@ async function workspace() {
   cleanups.push(() => rm(home, { recursive: true, force: true }))
   const cwd = path.join(home, 'workspace')
   await mkdir(cwd)
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent: 'deaf' })
   const host = await hostComposition({ host: state, dataHome: path.join(home, 'data') })
   cleanups.push(() => host.ctx.fiber.dispose())

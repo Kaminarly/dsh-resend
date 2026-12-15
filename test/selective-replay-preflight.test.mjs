@@ -3,9 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Session } from '@deepseek-ai/dsh-session'
 import { dispatchToHost, hostComposition } from './helpers/gateway.mjs'
-import { auditCount, hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
+import { auditCount, fixtureSession, hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
 
 // The mock stands for the disk: beforeCommit fires on every staged private save,
 // afterCommit on every landed rename, and failResultSave breaks ONLY terminal
@@ -34,7 +33,7 @@ async function workspace({ agent = 'accepting' } = {}) {
   cleanups.push(() => rm(home, { recursive: true, force: true }))
   const cwd = path.join(home, 'workspace')
   await mkdir(cwd)
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent })
   const host = await hostComposition({ host: state, dataHome: path.join(home, 'data') })
   cleanups.push(() => host.ctx.fiber.dispose())

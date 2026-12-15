@@ -18,12 +18,23 @@ export async function createSkillHost() {
   const hooks = []
   const requests = []
   apply({
+    get() {},
     tools: { register() {} },
     on(event, handler) { if (event === 'agent/pre-step') hooks.push(handler) },
+    workingDirectory: {
+      host: () => undefined,
+      ensure: async (agent) => agent.session.header.cwd,
+    },
     skills: { async get(name, lookup) {
       requests.push({ name, lookup })
       const skill = representativeSkills.find(skill => skill.name === name)
       return skill && { ...skill, provider: 'isolated', content: '隔离的 ' + name + ' 技能指令' }
+    }, async list(lookup) {
+      requests.push({ list: lookup })
+      return representativeSkills
+    }, async snapshot(lookup) {
+      requests.push({ snapshot: lookup })
+      return { skills: representativeSkills, complete: true }
     } },
   })
   if (typeof hooks[0] !== 'function') throw new Error('宿主技能加载钩子缺失')

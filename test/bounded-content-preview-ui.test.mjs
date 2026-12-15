@@ -110,7 +110,7 @@ it.each([false, true])('views unchecked files as inert text and closes only the 
     await p.dom.key(opener, 'Escape', { repeat: true })
     expect(p.calls.some(call => call.phase === 'cancel')).toBe(false)
     await p.dom.click(opener)
-    await p.dom.click(document.querySelector('.host-modal-mask'))
+    await p.dom.click(p.dialog().parentElement.querySelector(':scope > [aria-hidden="true"]'))
     expect(p.dialog()).toBeNull()
     expect(document.activeElement).toBe(opener)
   } finally { p.operations.dispose(); await p.dom.cleanup(); if (p.pending) await p.pending }

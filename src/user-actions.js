@@ -1,6 +1,6 @@
 /** The host user-message actions, independent editor and eligibility metadata. */
 import { cloneElement, createElement, Fragment, isValidElement, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { IconCloseOutlineRegular, IconEditOutlineRegular, IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCloseOutlineRegular, IconEditOutlineRegular, IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { IconAction, UIStyles } from './ui.js'
 import { usePreferences } from './preferences.js'
 import { HideRulesSurface } from './hide-rules.js'

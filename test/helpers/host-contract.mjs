@@ -53,7 +53,7 @@ export const RESURRECTION_SHAPES = [
 ]
 
 /** The version the fixtures stamp on every package manifest. */
-const FIXTURE_VERSION = '0.2.0-rc.2'
+const FIXTURE_VERSION = '0.3.0-rc.2'
 
 /**
  * One member written as one of §12's declaration shapes.

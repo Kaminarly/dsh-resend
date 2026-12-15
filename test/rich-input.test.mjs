@@ -157,6 +157,31 @@ it('restoring a pasted file reference retains the active skill query and lets th
   expect(dom.calls[0].request.text).toBe('阅读 @file.md 使用 /tdd ')
 })
 
+it('filters and ranks skill candidates with the shared text search semantics', async () => {
+  const dom = await editor({ text: '正文', skills: async () => ({ ok: true, value: { skills: [
+    { name: 'xalpha' },
+    { name: 'alpha' },
+    { name: 'alphabet' },
+    { name: 'beta', label: 'ALPHA' },
+  ] } }) })
+  await dom.click(dom.button('edit'))
+  const names = () => [...dom.container.querySelectorAll('.dsh-resend-menu-name')].map(option => option.textContent)
+  // An empty query keeps the catalog's source order.
+  await dom.change(dom.input(), '使用 /')
+  expect(names()).toEqual(['xalpha', 'alpha', 'alphabet', 'beta'])
+  // Case-insensitive prefix matches rank ahead of substring matches; equal
+  // scores keep source order, and a skill's optional label is a search key.
+  await dom.change(dom.input(), '使用 /al')
+  expect(names()).toEqual(['alpha', 'alphabet', 'beta', 'xalpha'])
+  await dom.change(dom.input(), '使用 /alpha')
+  expect(names()).toEqual(['alpha', 'alphabet', 'beta', 'xalpha'])
+  // A fuzzy subsequence must start at a word start: /lh is a scattered
+  // subsequence of alpha but does not start at a word start.
+  await dom.change(dom.input(), '使用 /lh')
+  expect(names()).toEqual([])
+  expect(dom.container.querySelector('.dsh-resend-reference-menu [role="status"]').getAttribute('aria-label')).toBe('row.skillEmpty')
+})
+
 it('does not label a matching unfinished skill query as missing, while preserving historical warnings', async () => {
   const dom = await editor({ text: '正文', skills: async () => ({ ok: true, value: { skills: [{ name: 'code-review' }] } }) })
   await dom.click(dom.button('edit'))

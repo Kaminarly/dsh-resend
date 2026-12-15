@@ -44,7 +44,8 @@
  * cannot be folded at all, the LIVE surface becomes the only surface view (see
  * the fold below). Everything else refuses.
  */
-import { foldSurface, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
+import { foldSurface } from '@deepseek-ai/dsh-session-store'
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
 import { currentSessionMessageProjections } from '@deepseek-ai/dsh-session-format-catalog/message-projections'
 import { refuse } from './error-codes.js'
 import { asArray, describeError, logWarning } from './host.js'

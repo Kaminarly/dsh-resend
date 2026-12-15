@@ -38,7 +38,7 @@
  *    a rewind it did not undo, and it never reports success over one it did not
  *    land.
  */
-import { foldSurface } from '@deepseek-ai/dsh-session'
+import { foldSurface } from '@deepseek-ai/dsh-session-store'
 import { currentSessionMessageProjections } from '@deepseek-ai/dsh-session-format-catalog/message-projections'
 import { refuse } from './error-codes.js'
 import { describeError, hostService, logWarning } from './host.js'

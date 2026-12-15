@@ -2,11 +2,10 @@ import { afterEach, expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile, readFile, readdir, stat, utimes, link, symlink, mkdir, chmod } from 'node:fs/promises'
 import { deflateSync } from 'node:zlib'
 import { execFileSync } from 'node:child_process'
-import { Session } from '@deepseek-ai/dsh-session'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { dispatchToHost, hostComposition } from './helpers/gateway.mjs'
-import { appendUser, appendReply, hostState, SESSION_ID, sessionFixture, withRefusingAppend } from './helpers/host.mjs'
+import { appendUser, appendReply, fixtureSession, hostState, SESSION_ID, sessionFixture, withRefusingAppend } from './helpers/host.mjs'
 
 const cleanups = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
@@ -78,7 +77,7 @@ async function workspace(git = false) {
   const { mkdir } = await import('node:fs/promises')
   await mkdir(cwd)
   if (git) execFileSync('git', ['init', '-q', cwd])
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent: 'deaf' })
   const host = await hostComposition({ host: state, dataHome: path.join(home, 'data') })
   cleanups.push(() => host.ctx.fiber.dispose())

@@ -1,5 +1,5 @@
 import { createElement as h, useEffect, useState } from 'react'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 export const CONTENT_DICTIONARIES = {
   'zh-CN': {

@@ -20,7 +20,7 @@
  *  - every surface goes through the ONE shared boundary, and a render throw in
  *    one of them cannot take the rest of the UI with it.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -44,7 +44,7 @@ const {
 } = clientHalf().exports
 
 /** The icon identity the browser half reaches through the module table. */
-const WARNING_ICON = MODULE_TABLE['@deepseek-ai/dsh-client-ui-primitives'].IconWarningOutlineRegular
+const WARNING_ICON = MODULE_TABLE['@deepseek-ai/dsh-client-ui-primitives/client'].IconWarningOutlineRegular
 
 /** A carrier of this plugin's, as the client sees one. */
 const CARRIER = {
@@ -386,12 +386,21 @@ describe('every registered surface goes through the ONE boundary (§7.4, §13.3 
     const Wrapped = withPanelBoundary(ThrowingSurface, 'panel.error.rewindRow')
     const t = (key) => (key === 'panel.error.rewindRow' ? 'This rewind point could not be displayed' : key)
 
-    const { html, thrown, reported } = await mount(
-      createElement('div', null, [
-        createElement('p', { key: 'sibling' }, 'the rest of the UI is fine'),
-        createElement(Wrapped, { key: 'surface', t }),
-      ]),
-    )
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let mounted
+    let warned = ''
+    try {
+      mounted = await mount(
+        createElement('div', null, [
+          createElement('p', { key: 'sibling' }, 'the rest of the UI is fine'),
+          createElement(Wrapped, { key: 'surface', t }),
+        ]),
+      )
+      warned = warn.mock.calls.flat().join('\n')
+    } finally {
+      warn.mockRestore()
+    }
+    const { html, thrown } = mounted
 
     expect(thrown).toBeUndefined()
     expect(html).toContain('the rest of the UI is fine')
@@ -399,7 +408,7 @@ describe('every registered surface goes through the ONE boundary (§7.4, §13.3 
     expect(html).toContain('this surface read a path that was permanently undefined')
     // The failure is not silent: React reported it, and the boundary's own
     // `componentDidCatch` logged it for a human reading the browser console.
-    expect(reported.join('\n')).toContain('dsh-resend')
+    expect(warned).toContain('dsh-resend')
   })
 
   it('the un-boundaried surface throws out of the render — and takes the whole tree with it (§13.3 #20)', async () => {
@@ -442,7 +451,7 @@ describe('every registered surface goes through the ONE boundary (§7.4, §13.3 
     // The module table's stand-in (`scripts/client-bundle.mjs`) cannot prove the
     // shipped package exports a name; the installed package can, and a missing
     // icon must be red here rather than an empty square in front of a user.
-    const primitives = readFileSync(path.join(rootDir, 'node_modules', '@deepseek-ai', 'dsh-client-ui-primitives', 'lib', 'index.js'), 'utf8')
+    const primitives = readFileSync(path.join(rootDir, 'node_modules', '@deepseek-ai', 'dsh-client-ui-primitives', 'lib', 'client.js'), 'utf8')
 
     expect(primitives).toMatch(/IconWarningOutlineRegular/)
     expect(Object.keys(pkg.peerDependencies)).toContain('@deepseek-ai/dsh-client-ui-primitives')

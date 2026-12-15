@@ -29,7 +29,7 @@ it.skipIf(!app)('preserves the installed settings panel and changes only Message
   const Gear = (props) => createElement('svg', { ...props, 'data-host-gear': true })
   const Panel = vm.runInNewContext(`const SettingsRoot_module_css_default = ${classMap};\n${source.slice(iconStart, iconEnd)}\n${source.slice(panelStart, panelEnd)}\nSettingsPanel`, {
     react: React, react_dom: ReactDOM, react_jsx_runtime: jsx, clsx: (...values) => values.filter(Boolean).join(' '),
-    _deepseek_ai_dsh_client_ui_primitives: {
+    _deepseek_ai_dsh_client_ui_primitives_client: {
       useModalLayer() {},
       // rc.5 navIcon branches per section id (account/models/agent-presets/
       // plugins/archived-sessions, default gear). SettingsPanel evaluates the
@@ -46,7 +46,8 @@ it.skipIf(!app)('preserves the installed settings panel and changes only Message
   const face = clientHalf().exports
   const selected = []
   const props = { rows: [{ id: 'general', label: '通用设置' }, { id: 'dsh-resend-preferences', label: createElement(face.SettingsNavigationLabel, { text: '消息编辑' }) }], activeId: 'dsh-resend-preferences', onSelect: (id) => selected.push(id), onClose() {},
-    renderSlot: (slot, iconProps, options) => slot === 'settings.section' ? createElement('span', null, options.only) : slot === 'settings.section.icon' ? (options.only === 'dsh-resend-preferences' ? createElement(face.SettingsNavigationIcon, iconProps) : options.fallback) : '设置' }
+    renderSlot: (slot, iconProps, options) => slot === 'settings.section.icon' ? (options.only === 'dsh-resend-preferences' ? createElement(face.SettingsNavigationIcon, iconProps) : options.fallback) : '设置',
+    renderFactorySlot: (slot, factoryProps) => slot === 'settings.section.view' ? createElement('span', null, factoryProps.id) : null }
   const dom = await renderDom(createElement(Panel, props))
   try {
     // The host nav cell (rc.1 and rc.5 alike) renders an icon slot beside the label. The stub

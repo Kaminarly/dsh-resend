@@ -55,7 +55,9 @@ export const ENTITIES = [
   },
   {
     entity: 'Session',
-    file: 'node_modules/@deepseek-ai/dsh-session/lib/index.js',
+    // 0.3.0-rc.2 moved the Session implementation and its surface/store peers
+    // out of `@deepseek-ai/dsh-session` into `@deepseek-ai/dsh-session-store`.
+    file: 'node_modules/@deepseek-ai/dsh-session-store/lib/index.js',
     usedBy: 'src/log-read.js, src/write.js, src/resend.js, src/file-versions.js',
     present: ['snapshotEvents', 'eventAt', 'append', 'seq', 'surface', 'header'],
     // §12's resurrection alarm: the legacy event view was removed upstream and
@@ -64,14 +66,14 @@ export const ENTITIES = [
   },
   {
     entity: 'SurfaceManager',
-    file: 'node_modules/@deepseek-ai/dsh-session/lib/index.js',
+    file: 'node_modules/@deepseek-ai/dsh-session-store/lib/index.js',
     usedBy: 'src/resend.js — `session.surface.nodes`',
     present: ['nodes'],
     absent: [],
   },
   {
     entity: 'SessionStore',
-    file: 'node_modules/@deepseek-ai/dsh-session/lib/index.js',
+    file: 'node_modules/@deepseek-ai/dsh-session-store/lib/index.js',
     service: 'sessions',
     usedBy: 'src/resend.js (`sessions.get`), src/write.js (`sessions.flush`)',
     present: ['get', 'flush'],
@@ -285,8 +287,16 @@ export const EXPORTS = [
   {
     file: 'node_modules/@deepseek-ai/dsh-session/lib/index.js',
     specifier: '@deepseek-ai/dsh-session',
-    usedBy: 'src/resolve.js, src/write.js, src/token-price.js, src/shape-probe.js',
-    names: ['foldSurface', 'isAppendSurfaceEvent', 'deriveEventMessage', 'SESSION_FORMAT_VERSION'],
+    usedBy: 'src/resolve.js, src/token-price.js, src/shape-probe.js',
+    names: ['isAppendSurfaceEvent', 'deriveEventMessage', 'SESSION_FORMAT_VERSION'],
+  },
+  {
+    // 0.3.0-rc.2 moved the surface fold here; the plugin imports `foldSurface`
+    // from the new package rather than keeping a compatibility alias.
+    file: 'node_modules/@deepseek-ai/dsh-session-store/lib/index.js',
+    specifier: '@deepseek-ai/dsh-session-store',
+    usedBy: 'src/resolve.js, src/write.js — the surface fold the rewind writes through',
+    names: ['foldSurface'],
   },
   {
     file: 'node_modules/@deepseek-ai/dsh-session-format-catalog/lib/types/message-projections.js',
@@ -295,10 +305,14 @@ export const EXPORTS = [
     names: ['currentSessionMessageProjections'],
   },
   {
-    file: 'node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/index.js',
-    specifier: '@deepseek-ai/dsh-client-ui-primitives',
-    usedBy: 'src/user-actions.js, src/regenerate.js, src/rewind-row.js',
-    names: ['Button', 'Tooltip', 'Switch', 'IconEditOutlineRegular', 'IconPaperPlaneOutlineRegular', 'IconCloseOutlineRegular', 'IconRefreshOutlineRegular', 'IconWarningOutlineRegular', 'MenuSurface', 'ReferenceIconRegular', 'IconChevronRightOutlineRegular', 'useAnchoredMaxHeight', 'rankByName'],
+    // 0.3.0-rc.2 ships the client values behind the `/client` entry; importing
+    // the package root no longer reaches them (the root entry is host-side).
+    // `rankByName` was removed and replaced by `TextSearchIndex` from the
+    // shared text-search library, so it is no longer an asserted import.
+    file: 'node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/client.js',
+    specifier: '@deepseek-ai/dsh-client-ui-primitives/client',
+    usedBy: 'src/content-preview.js, src/file-rollback-preview.js, src/operation-error.js, src/panel-boundary.js, src/reference-menu-ui.js, src/regenerate.js, src/rewind-row.js, src/settings-navigation.js, src/settings-row.js, src/storage-cleanup-ui.js, src/ui.js, src/user-actions.js',
+    names: ['Button', 'Tooltip', 'Switch', 'Checkbox', 'Modal', 'FileTypeIcon', 'IconEditOutlineRegular', 'IconPaperPlaneOutlineRegular', 'IconCloseOutlineRegular', 'IconRefreshOutlineRegular', 'IconWarningOutlineRegular', 'IconCheckOutlineRegular', 'IconShieldOutlineRegular', 'MenuSurface', 'ReferenceIconRegular', 'IconChevronRightOutlineRegular', 'useAnchoredMaxHeight'],
   },
 ]
 
@@ -475,25 +489,32 @@ export function entityRegion(lines, entity) {
  * Every catalog entry for one slot. A slot declared twice is not one slot with
  * a spare — which entry governs the registration is undecided — so the caller
  * compares the count against one rather than taking the first match.
- * @param lines - the catalog file split on newlines.
+ *
+ * 0.2.x wrote the catalog as readable lines (`\tkey: "slot",`), while
+ * 0.3.0-rc.2 ships the same data in compact single-line, backtick-string
+ * entries (`{key:\`slot\`,kind:\`keyed\`,...}`). The anchor is therefore the
+ * entry's own key property, not a line indent: a line- or backtick-specific
+ * reader would turn a healthy hosts catalog into a false "entry missing"
+ * drift. Entries are sliced from one entry start to the next, which is enough
+ * to judge kind and the declared prop lists without depending on layout.
+ * @param text - the catalog file, as text or as its pre-split lines.
  * @param slot - the slot key.
- * @returns each entry's `{ start, end, body }`, with 1-based inclusive bounds.
+ * @returns each entry's `{ start, end, body }`; `body` is the entry source and
+ *   the bounds are 1-based inclusive lines for the diagnostic pointer.
  */
-export function catalogEntries(lines, slot) {
-  const marker = new RegExp(`^\\s*key: ["']${escapeRegex(slot)}["'],?$`)
+export function catalogEntries(text, slot) {
+  const source = Array.isArray(text) ? text.join('\n') : text
+  const entryStart = /\{\s*key\s*:\s*["'`]([^"'`]+)["'`]/g
+  const starts = []
+  let match
+  while ((match = entryStart.exec(source)) !== null) starts.push({ index: match.index, slot: match[1] })
+  const lineAt = (index) => source.slice(0, index).split('\n').length
   const entries = []
-  for (let start = 0; start < lines.length; start++) {
-    if (!marker.test(lines[start])) continue
-    const indent = lines[start].match(/^\s*/)[0].length
-    for (let i = start + 1; i < lines.length; i++) {
-      const line = lines[i]
-      if (line.trim() === '') continue
-      if (line.match(/^\s*/)[0].length < indent) {
-        entries.push({ start: start + 1, end: i, body: lines.slice(start, i) })
-        start = i - 1
-        break
-      }
-    }
+  for (let i = 0; i < starts.length; i++) {
+    if (starts[i].slot !== slot) continue
+    const start = starts[i].index
+    const end = i + 1 < starts.length ? starts[i + 1].index : source.length
+    entries.push({ start: lineAt(start), end: lineAt(Math.max(start, end - 1)), body: source.slice(start, end) })
   }
   return entries
 }
@@ -583,6 +604,12 @@ export const CHAIN_SEAT_SUPPLY = {
   slot: 'conversation.chat.node',
   entryKey: 'user',
   chainSlot: 'conversation.chat.user.before',
+  // 0.3.0-rc.2 added the `conversation.chat.user-actions` list slot; the host
+  // user renderer now calls BOTH bindings. The shadow entry owns neither child
+  // declaration and must supply a null renderer for each one it cannot own.
+  bindings: ['renderSlotChain', 'renderSlot'],
+  // Kept as the historical single-binding name: the chain seat is still the
+  // binding whose absence produced the original 0.2.2-rc.1 crash.
   binding: 'renderSlotChain',
   hostFile: 'node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js',
   usedBy: 'src/client.js — the shadow user entry wraps the host user renderer',

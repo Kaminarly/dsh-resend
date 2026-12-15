@@ -4,9 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { digest } from '../src/file-snapshots.js'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
-import { Session } from '@deepseek-ai/dsh-session'
 import { dispatchToHost, hostComposition } from './helpers/gateway.mjs'
-import { agentDoubles, appendReply, appendUser, auditCount, hostState, logOf, SESSION_ID, sessionFixture } from './helpers/host.mjs'
+import { agentDoubles, appendReply, appendUser, auditCount, fixtureSession, hostState, logOf, SESSION_ID, sessionFixture } from './helpers/host.mjs'
 
 const faults = vi.hoisted(() => ({ beforeCommit: undefined, afterCommit: undefined, failResultSave: false, failObservationSave: false }))
 vi.mock('node:fs/promises', async original => {
@@ -37,7 +36,7 @@ async function workspace({ agent = 'accepting', files = true, resultFormat = 'na
   const cwd = path.join(home, 'workspace')
   await mkdir(cwd)
   if (git) execFileSync('git', ['init', '-q', cwd])
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent })
   const host = await hostComposition({ host: state, dataHome: path.join(home, 'data'), config })
   cleanups.push(() => host.ctx.fiber.dispose())
@@ -72,7 +71,7 @@ async function workspace({ agent = 'accepting', files = true, resultFormat = 'na
 
 async function restart(w) {
   await w.host.ctx.fiber.dispose()
-  const session = Session.create(SESSION_ID, w.session.snapshotEvents(), w.session.header)
+  const session = fixtureSession(SESSION_ID, { seed: w.session.snapshotEvents(), header: w.session.header })
   const state = hostState({ session, agent: 'accepting' })
   const host = await hostComposition({ host: state, dataHome: path.join(w.home, 'data') })
   cleanups.push(() => host.ctx.fiber.dispose())

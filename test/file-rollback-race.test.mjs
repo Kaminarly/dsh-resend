@@ -2,9 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Session } from '@deepseek-ai/dsh-session'
 import { dispatchToHost, hostComposition } from './helpers/gateway.mjs'
-import { hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
+import { fixtureSession, hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
 
 // A real filesystem adapter with one controlled external writer. The hook runs
 // AFTER the first restore settles, reproducing the gap between two writes.
@@ -40,7 +39,7 @@ it('preserves a later file edited during execution and names both processed and 
   const home = await mkdtemp(path.join(tmpdir(), 'resend-race-'))
   const cwd = path.join(home, 'workspace')
   await mkdir(cwd)
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const host = await hostComposition({ host: hostState({ session, agent: 'deaf' }), dataHome: path.join(home, 'data') })
   try {
     for (const name of ['first.txt', 'second.txt']) {
@@ -72,7 +71,7 @@ it('reports unsaved results truthfully and retries saving without touching alrea
   const home = await mkdtemp(path.join(tmpdir(), 'resend-outcome-'))
   const cwd = path.join(home, 'workspace')
   await mkdir(cwd)
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent: 'deaf' })
   const host = await hostComposition({ host: state, dataHome: path.join(home, 'data') })
   let restarted
@@ -114,7 +113,7 @@ async function rollbackFixture(names = ['file.txt']) {
   fixtures.push(() => rm(home, { recursive: true, force: true }))
   const cwd = path.join(home, 'workspace')
   await mkdir(cwd)
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent: 'deaf' })
   const hosts = []
   async function host() {

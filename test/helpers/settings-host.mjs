@@ -24,14 +24,14 @@ const unpackedHostApp = process.env.DSH_SETTINGS_HOST_ROOT === undefined || proc
   : undefined
 
 const LOCKED_HOST_PACKAGES = {
-  '@deepseek-ai/cordis-plugin-loader': '1.1.0',
-  '@deepseek-ai/dsh-app-boot': '0.2.2-rc.5',
-  '@deepseek-ai/dsh-config-editor': '0.2.2-rc.5',
-  '@deepseek-ai/dsh-settings': '0.2.2-rc.5',
-  '@deepseek-ai/dsh-typert-registry': '0.2.2-rc.5',
-  '@deepseek-ai/dsh-client-ui-chat': '0.2.2-rc.5',
-  '@deepseek-ai/dsh-client-ui-conversation': '0.2.2-rc.5',
-  '@deepseek-ai/dsh-client-ui-settings': '0.2.2-rc.5',
+  '@deepseek-ai/cordis-plugin-loader': '1.2.0',
+  '@deepseek-ai/dsh-app-boot': '0.3.0-rc.2',
+  '@deepseek-ai/dsh-config-editor': '0.3.0-rc.2',
+  '@deepseek-ai/dsh-settings': '0.3.0-rc.2',
+  '@deepseek-ai/dsh-typert-registry': '0.3.0-rc.2',
+  '@deepseek-ai/dsh-client-ui-chat': '0.3.0-rc.2',
+  '@deepseek-ai/dsh-client-ui-conversation': '0.3.0-rc.2',
+  '@deepseek-ai/dsh-client-ui-settings': '0.3.0-rc.2',
 }
 
 async function lockedPackageHost(root, home) {
@@ -52,7 +52,7 @@ async function lockedPackageHost(root, home) {
   await mkdir(path.dirname(installAnchor), { recursive: true })
   await writeFile(installAnchor, JSON.stringify({
     name: 'dsh-plugin-desktop',
-    version: '2.0.24-next',
+    version: '2.0.28-next',
     dependencies,
   }, null, 2) + '\n')
   return {
@@ -94,14 +94,22 @@ export async function settingsHost(home, name, state, initialConfig = {}) {
     await plugHostDoubles(ctx, state)
   }
   await provideStandInServices(ctx, host, host.inject.filter(name => ctx.get(name) !== undefined))
-  const profile = { name, home, dir, patchPath: path.join(dir, 'cordis.patch.yml'), installAnchor: app.installAnchor ?? path.join(app.root, 'package.json'), overlays: [] }
-  // Keep the standard native YAML reader for the user's layer and the real
-  // root Include for reconciliation; only the base bundle list is minimal.
+  const profile = { name, home, dir, patchPath: path.join(dir, 'cordis.patch.yml'), installAnchor: app.installAnchor ?? path.join(app.root, 'package.json'), overlayPaths: [] }
+  // The plugin row lives in the profile's own patch file, the layer the 0.3.0
+  // ConfigEditor reads and rewrites. A synthetic base patch supplied through
+  // `profileContext.readPatches` stays invisible to ConfigEditor's declaration
+  // checks, so every settings write is rejected as overridden. The bundle list
+  // stays minimal and the host's native YAML reader owns the user layer.
   const yaml = (await import('js-yaml')).default
-  profile.readPatches = (pending) => [
-    { insert: [{ id: 'dsh-resend', name: pathToFileURL(path.join(rootDir, 'lib/index.js')).href, config: initialConfig }] },
-    ...(pending ?? (() => { try { return yaml.load(requireRead(profile.patchPath)) ?? [] } catch (e) { if (e.code === 'ENOENT') return []; throw e } })()),
-  ]
+  const patchFileExists = await readFile(profile.patchPath).then(() => true, error => {
+    if (error.code === 'ENOENT') return false
+    throw error
+  })
+  if (!patchFileExists) {
+    await writeFile(profile.patchPath, yaml.dump([{
+      insert: [{ id: 'dsh-resend', name: pathToFileURL(path.join(rootDir, 'lib/index.js')).href, config: initialConfig }],
+    }]), 'utf8')
+  }
   await ctx.plugin(class extends Service {
     constructor(scope) { super(scope, 'profileContext'); Object.assign(this, profile) }
   })

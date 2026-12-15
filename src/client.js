@@ -620,7 +620,7 @@ function mountSurfaces(scope, ctx) {
   const register = conversationRegistrar(scope.uiConversation)
   const slot = 'conversation.chat.node'
   if (register === undefined) {
-    ctx.root.logger?.('dsh-resend')?.warn(
+    ctx[Symbol.for('cordis.root')].logger?.('dsh-resend')?.warn(
       'dsh-resend: uiConversation exposes no definition registry this build understands; the rewind-point row will not mount',
     )
   } else {
@@ -672,19 +672,17 @@ function mountSurfaces(scope, ctx) {
                 if (typeof input?.for !== 'function' || sessionScope === undefined) return undefined
                 return input.for(sessionScope)?.state?.getSnapshot?.()
               },
-              // The 0.2.2-rc.1 renderer hands a `renderSlotChain` kit binding
-              // only to entries that declare a `kind: 'chain'` child slot, and
-              // the host's `user` entry owns the `conversation.chat.user.before`
-              // declaration — this entry may not re-declare it (a second
-              // declaration throws at load time). The host's user renderer,
-              // which this row wraps, now calls that binding to render the
-              // chain seat above the bubble, so an entry that neither declares
-              // the seat nor supplies the binding meets `undefined` and the
-              // whole row dies in its crash boundary (`slot entry crashed in
-              // 'conversation.chat.node'`). The host's own `steering` entry
-              // reuses the bubble exactly this way: it injects a null
-              // renderer, leaving the seat empty for rows that do not own it.
+              // The host user renderer, which this row wraps, calls the
+              // `renderSlotChain` binding for the `conversation.chat.user.before`
+              // chain seat and, since 0.3.0, `renderSlot` for the
+              // `conversation.chat.user-actions` list slot. This shadow entry
+              // may not re-declare either child slot (a second declaration
+              // throws at load time), so it supplies the same null renderers the
+              // host's own `steering` entry injects, leaving those seats empty
+              // instead of passing `undefined` into the row's crash boundary
+              // (`slot entry crashed in 'conversation.chat.node'`).
               renderSlotChain: () => null,
+              renderSlot: () => null,
             }),
           }, withPanelBoundary(Surface, 'panel.error.userActions', undefined, fallback))
         } finally { reconciling = false }
@@ -758,7 +756,7 @@ export async function apply(ctx) {
     // before installing anything, and unwinds whatever it did install when a later
     // step fails. So: record it, log it, disable the feature.
     mount = { status: 'failed', error }
-    ctx.root.logger?.('dsh-resend')?.warn(
+    ctx[Symbol.for('cordis.root')].logger?.('dsh-resend')?.warn(
       `dsh-resend: the Remote contribution did not mount (${error?.message ?? error}); edit-and-resend and regenerate stay disabled for this page`,
     )
     return

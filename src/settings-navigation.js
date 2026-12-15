@@ -1,5 +1,5 @@
 import { createElement } from 'react'
-import { IconEditOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconEditOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /**
  * The nav glyph, registered into the shell's `settings.section.icon` seat. The

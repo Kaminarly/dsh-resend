@@ -17,12 +17,12 @@
  *    separate verdicts, and a failed replay is none of them (§4.5, §13.1 #14).
  */
 import { describe, expect, it } from 'vitest'
-import { Session } from '@deepseek-ai/dsh-session'
 import { resolveTarget } from '../lib/resolve.js'
 import {
   appendReply,
   appendRewindPair,
   appendUser,
+  fixtureSession,
   sessionFixture,
   completedRewindFixture,
   foreignRewindFixture,
@@ -260,7 +260,7 @@ describe('the resend text comes from the covering read, never from a sparse view
   it('refuses with `no-text` for a reply with no prompt on the surface at all', async () => {
     // A session that opens with a reply: there is no round for it to belong to,
     // and guessing one from anywhere is exactly what must not happen.
-    const session = Session.create(SESSION_ID)
+    const session = fixtureSession(SESSION_ID)
     const reply = appendReply(session, { id: 'a1', text: 'an orphan reply' })
 
     const { result } = await resolve({ session, request: { targetSeq: reply.seq, op: 'regenerate' } })
@@ -352,7 +352,7 @@ describe('target-shadowed / message-pending / message-not-found are three verdic
   it('never invents a `message-pending` that nothing supports (§4.5)', async () => {
     // An empty session plus an unreadable stored log: no extent exists anywhere,
     // so the answer is the non-retryable one rather than a hopeful "try again".
-    const bare = Session.create(SESSION_ID)
+    const bare = fixtureSession(SESSION_ID)
 
     expect(await codeOf({ session: bare, state: { stored: { mode: 'throwing' } }, request: { targetSeq: 0, op: 'edit', text: 'x' } })).toBe(
       'message-not-found',

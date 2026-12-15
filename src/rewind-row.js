@@ -23,7 +23,7 @@
  * not issue the call has nothing to replay and falls back to the notice state.
  */
 import { createElement, useEffect, useState, useSyncExternalStore } from 'react'
-import { IconCloseOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCloseOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { IconAction, UIStyles } from './ui.js'
 import { hasMarkerPrefix } from './marker.js'
 import { HideRulesSurface } from './hide-rules.js'

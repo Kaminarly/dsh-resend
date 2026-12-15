@@ -5,9 +5,8 @@ import { zstdDecompressSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { tmpdir, homedir } from 'node:os'
 import path from 'node:path'
-import { Session } from '@deepseek-ai/dsh-session'
 import { dispatchToHost, hostComposition } from './helpers/gateway.mjs'
-import { hostState, logOf, auditCount } from './helpers/host.mjs'
+import { fixtureSession, hostState, logOf, auditCount } from './helpers/host.mjs'
 
 // Optional local evidence; portable native-format coverage lives in replay-preflight.
 // Never mutate the original log or run tools/model requests against the user's cwd.
@@ -36,7 +35,7 @@ it.skipIf(!existsSync(evidence)).each(['edit', 'regenerate'])('original session:
   const events = rows.filter(row => Number.isSafeInteger(row.seq) && row.seq < 107)
   expect(events).toHaveLength(107)
   const sessionId = 'isolated-original-replay'
-  const session = Session.create(sessionId, events, { version: 4, id: sessionId, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(sessionId, { seed: events, header: { version: 4, id: sessionId, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent: 'accepting' })
   const host = await hostComposition({ host: state, dataHome: path.join(home, 'data'),
     config: { restrictEditToLastUserMessage: false, restrictRegenerateToLastReply: false } })

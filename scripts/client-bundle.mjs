@@ -34,50 +34,91 @@ import { fileURLToPath } from 'node:url'
 export const CLIENT_BUNDLE = fileURLToPath(new URL('../lib/client.bundle.js', import.meta.url))
 
 const require_ = createRequire(new URL('../package.json', import.meta.url))
-// Exercise the host's actual pure ranking algorithm; no browser CSS import needed.
-const primitivesSource = readFileSync(require_.resolve('@deepseek-ai/dsh-client-ui-primitives'), 'utf8')
-const rankByName = vm.runInNewContext(primitivesSource.slice(primitivesSource.indexOf('function boundaryBonus('),
-  primitivesSource.indexOf('//#endregion', primitivesSource.indexOf('function rankByName('))) + '\nrankByName')
-
-// Exercise the installed Modal's actual focus/layer code, leaving only CSS
-// class names out of the Node harness. Browser acceptance uses its real CSS.
-//
-// The installed package compiles its CSS modules into `css$<n>` constants, and
-// the NUMBER is a build-time artifact: 0.2.0-rc.2's Modal referenced `css$18`
-// and Checkbox `css$10`; 0.2.2-rc.1's reference `css$23` and `css$18`, and the
-// property sets moved with them. A stand-in that hardcodes the numbers rots on
-// every generation bump, so one is synthesized from the code being evaluated:
-// every `css$<n>` the code names, with every property the code actually reads.
-function cssStandIn(code, prefix) {
-  const standIn = {}
-  for (const variable of new Set(code.match(/css\$\d+/g) ?? [])) {
-    const escaped = variable.replace('$', '\\$')
-    const dotted = (code.match(new RegExp(`${escaped}\\.([A-Za-z_$][\\w$]*)`, 'g')) ?? []).map((hit) => hit.slice(variable.length + 1))
-    const destructured = (code.match(new RegExp(`\\{([^}]*)\\}\\s*=${escaped}`, 'g')) ?? []).flatMap((hit) => hit.slice(1, hit.length - 1).split(',')).map((name) => name.trim()).filter((name) => /^[A-Za-z_$][\w$]*$/.test(name))
-    const properties = [...new Set([...dotted, ...destructured])]
-    standIn[variable] = Object.fromEntries(properties.map((property) => [property, `${prefix}-${property}`]))
+// Since 0.3.0 the primitives package ships a MINIFIED ROLLDOWN code-split browser
+// bundle: the root entry is an empty Host plugin and the components live in
+// `/client` behind `window.__ModuleLoader__`. The old readable `//#region` source
+// slicing no longer matches, and `rankByName` was removed upstream (the skill menu
+// now uses the inlined `TextSearchIndex`). To keep exercising the host's REAL
+// Modal/Checkbox focus/layer code, materialize the shipped client registrations in
+// a Node VM the way the browser module loader does and take the components from the
+// resulting exports. Only definition-time externals are supplied: react/jsx/react-dom
+// are the real installation, the runtime/syntax chunks are materialized in dependency
+// order, and the DOM/store are the minimum the factory touches before any render.
+function materializePrimitives() {
+  const source = readFileSync(require_.resolve('@deepseek-ai/dsh-client-ui-primitives/client'), 'utf8')
+  const registrations = []
+  const noop = () => {}
+  const element = () => ({
+    style: {}, setAttribute: noop, getAttribute: () => null, appendChild: noop, removeChild: noop,
+    addEventListener: noop, removeEventListener: noop, classList: { add: noop, remove: noop }, textContent: '',
+    set innerHTML(value) { this._html = value }, get innerHTML() { return this._html ?? '' },
+  })
+  const fallbackWindow = {
+    __ModuleLoader__: { load: (registration) => registrations.push(registration) },
+    addEventListener: noop, removeEventListener: noop,
+    matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop, addListener: noop, removeListener: noop }),
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    requestAnimationFrame: (callback) => setTimeout(callback, 0), cancelAnimationFrame: clearTimeout,
+    innerHeight: 800, innerWidth: 1200, navigator: { userAgent: 'node' },
   }
-  return standIn
+  const fallbackDocument = {
+    compatMode: 'CSS1Compat', createElement: element, createElementNS: element, createTextNode: () => ({}),
+    documentElement: element(), body: element(), head: element(),
+    addEventListener: noop, removeEventListener: noop, querySelector: () => null, querySelectorAll: () => [],
+  }
+  // The definitions run once, before any test installs a DOM, but their
+  // components read `document`/`window` at render time. Resolve those through
+  // getters so a Modal rendered under jsdom portals into the REAL document
+  // instead of the definition-time stand-in.
+  vm.runInNewContext(source, {
+    console, setTimeout, clearTimeout,
+    get window() { return globalThis.window ?? fallbackWindow },
+    get document() { return globalThis.document ?? fallbackDocument },
+    get navigator() { return (globalThis.window ?? fallbackWindow).navigator },
+    get HTMLElement() { return globalThis.window?.HTMLElement },
+    get HTMLButtonElement() { return globalThis.window?.HTMLButtonElement },
+    get HTMLInputElement() { return globalThis.window?.HTMLInputElement },
+    get Element() { return globalThis.window?.Element },
+    get Node() { return globalThis.window?.Node },
+    get DocumentFragment() { return globalThis.window?.DocumentFragment },
+    get MutationObserver() { return globalThis.window?.MutationObserver },
+    get ResizeObserver() { return globalThis.window?.ResizeObserver },
+    get IntersectionObserver() { return globalThis.window?.IntersectionObserver },
+    get getComputedStyle() { return globalThis.window?.getComputedStyle ?? fallbackWindow.getComputedStyle },
+    get requestAnimationFrame() { return globalThis.window?.requestAnimationFrame ?? fallbackWindow.requestAnimationFrame },
+    get cancelAnimationFrame() { return globalThis.window?.cancelAnimationFrame ?? fallbackWindow.cancelAnimationFrame },
+    get matchMedia() { return globalThis.window?.matchMedia ?? fallbackWindow.matchMedia },
+    get DOMParser() { return globalThis.window?.DOMParser },
+    get Image() { return globalThis.window?.Image },
+    get Range() { return globalThis.window?.Range },
+    get Selection() { return globalThis.window?.Selection },
+  },
+    { filename: 'dsh-client-ui-primitives/lib/client.js' })
+  const react = require_('react'), jsx = require_('react/jsx-runtime'), reactDom = require_('react-dom')
+  const store = { defineStore: (spec) => spec, createSnapshotStore: (initial) => ({ getSnapshot: () => initial, subscribe: () => () => {}, publish: noop }), notifySubscribers: noop }
+  const chunks = new Map()
+  const baseRequire = (name) => {
+    if (name === 'react') return react
+    if (name === 'react/jsx-runtime') return jsx
+    if (name === 'react-dom') return reactDom
+    if (name === 'clsx') return (...values) => values.filter(Boolean).join(' ')
+    if (name === '@deepseek-ai/dsh-client-store') return store
+    if (name === './client.rolldown-runtime.js') return chunks.get('client.rolldown-runtime.js') ?? {}
+    if (name.startsWith('./client.') && chunks.has(name.slice(2))) return chunks.get(name.slice(2))
+    return undefined
+  }
+  const order = [
+    ...registrations.filter((r) => r.chunk === 'client.rolldown-runtime.js'),
+    ...registrations.filter((r) => r.chunk && r.chunk !== 'client.rolldown-runtime.js'),
+    ...registrations.filter((r) => !r.chunk),
+  ]
+  for (const registration of order) {
+    const exported = registration.factory((name) => baseRequire(name) ?? {})
+    chunks.set(registration.chunk ?? '__main__', exported)
+  }
+  return chunks.get('__main__')
 }
-
-const modalStart = primitivesSource.indexOf('function Modal(')
-const modalCode = primitivesSource.slice(primitivesSource.indexOf('function observeComposition('),
-  primitivesSource.indexOf('//#endregion', primitivesSource.indexOf('function useModalLayer('))) +
-  primitivesSource.slice(modalStart, primitivesSource.indexOf('//#endregion', modalStart))
-const HostModal = vm.runInNewContext(`${modalCode}\nModal`, {
-  ...require_('react'), ...require_('react/jsx-runtime'), createPortal: require_('react-dom').createPortal,
-  clsx: (...values) => values.filter(Boolean).join(' '),
-  ...cssStandIn(modalCode, 'host-modal'),
-  get document() { return globalThis.document },
-  get HTMLElement() { return globalThis.window?.HTMLElement },
-})
-
-const checkboxStart = primitivesSource.indexOf('function Checkbox(')
-const checkboxCode = primitivesSource.slice(checkboxStart,
-  primitivesSource.indexOf('//#endregion', checkboxStart))
-const HostCheckbox = vm.runInNewContext(checkboxCode + '\nCheckbox', {
-  ...require_('react/jsx-runtime'),clsx:(...values)=>values.filter(Boolean).join(' '),...cssStandIn(checkboxCode, 'host'),
-})
+const hostPrimitives = materializePrimitives()
 
 /**
  * The module-table entries the bundle legitimately asks for, and NOTHING else.
@@ -88,14 +129,14 @@ const HostCheckbox = vm.runInNewContext(checkboxCode + '\nCheckbox', {
  *    exactly as the browser takes it from the module table. One React instance is
  *    the point: an inlined copy would give the plugin's boundaries and rows a
  *    different React from the host's tree they render into.
- *  - `@deepseek-ai/dsh-client-ui-primitives` — the host's own atoms. The shipped
- *    package is browser-only (its ESM imports `.module.css` and a workspace
- *    package this repo does not install), so no Node spec can load it; this
- *    stand-in is the smallest thing that preserves what a spec here needs to
- *    observe — the icons are React components reached through the module table,
- *    and the component a surface imported under a name is the very identity that
- *    surface renders. `test/rewind-row.test.mjs` holds the names to the installed
- *    package by reading it, which is what the stand-in cannot prove.
+ *  - `@deepseek-ai/dsh-client-ui-primitives/client` — the host's own atoms. Modal and
+ *    Checkbox are the REAL shipped components, materialized from the `/client`
+ *    bundle above; the remaining atoms are the smallest stand-ins that preserve
+ *    what a spec here needs to observe — the icons are React components reached
+ *    through the module table, and the component a surface imported under a name
+ *    is the very identity that surface renders. `test/rewind-row.test.mjs` holds
+ *    the names to the installed package by reading it, which is what the
+ *    stand-ins cannot prove.
  *
  * Every other specifier still fails, by name: a bundle that reaches for something
  * the host's table does not have is the drift this double exists to catch.
@@ -103,9 +144,9 @@ const HostCheckbox = vm.runInNewContext(checkboxCode + '\nCheckbox', {
 export const MODULE_TABLE = Object.freeze({
   react: require_('react'),
   'react-dom': Object.freeze({ createPortal: (...args) => require_('react-dom').createPortal(...args) }),
-  '@deepseek-ai/dsh-client-ui-primitives': Object.freeze({
-    Modal: HostModal,
-    Checkbox: HostCheckbox,
+  '@deepseek-ai/dsh-client-ui-primitives/client': Object.freeze({
+    Modal: hostPrimitives.Modal,
+    Checkbox: hostPrimitives.Checkbox,
     Button: require_('react').forwardRef(({ variant, size, icon, children, ...props }, ref) => require_('react').createElement('button', { ...props, ref, 'data-variant': variant }, icon, children)),
     Tooltip: ({ children }) => children,
     Switch: ({ checked, onChange, label, className, disabled }) => require_('react').createElement('button', {
@@ -123,7 +164,6 @@ export const MODULE_TABLE = Object.freeze({
     ReferenceIconRegular: ({ kind }) => require_('react').createElement('svg', { 'data-reference-icon': kind }),
     IconChevronRightOutlineRegular: () => require_('react').createElement('svg', { 'data-icon': 'chevron-right' }),
     useAnchoredMaxHeight: () => 400,
-    rankByName,
   }),
 })
 

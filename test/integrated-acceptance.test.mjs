@@ -1,6 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
-import { Session } from '@deepseek-ai/dsh-session'
 import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway'
 import { RemoteAccessService } from '@deepseek-ai/dsh-api-remote-access'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
@@ -9,7 +8,7 @@ import { clientHalf } from '../scripts/client-bundle.mjs'
 import { settingsHost, settingsClientProvider } from './helpers/settings-host.mjs'
 import { dispatchToHost } from './helpers/gateway.mjs'
 import { installedConversationAssembler, installedChatDefinitions, assemblerChatSnapshot } from './helpers/conversation-assembler.mjs'
-import { measuredFixture, hostState, agentDoubles, logOf, auditCount } from './helpers/host.mjs'
+import { measuredFixture, fixtureSession, hostState, agentDoubles, logOf, auditCount } from './helpers/host.mjs'
 import { renderDom } from './helpers/render.mjs'
 import { tmpDir } from './helpers/dsh.mjs'
 
@@ -92,7 +91,7 @@ it.each(['edit', 'regenerate'])('restores saved settings and fixed hiding from p
   await writeFile(file, JSON.stringify(logOf(state.session)), 'utf8')
   await client.close(); await host.close()
   resources.splice(resources.indexOf(client), 1); resources.splice(resources.indexOf(host), 1)
-  state.session = Session.create('session-1', JSON.parse(await readFile(file, 'utf8')))
+  state.session = fixtureSession('session-1', { seed: JSON.parse(await readFile(file, 'utf8')) })
   state.agent = agentDoubles(state).delivering()
   const restarted = await settingsHost(host.profile.home, 'acceptance', state)
   resources.push(restarted)

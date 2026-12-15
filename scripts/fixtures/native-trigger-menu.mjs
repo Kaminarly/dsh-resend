@@ -1,15 +1,22 @@
 // Render the installed MenuView itself for visual comparison, without its Composer controller.
+import { declarationSource, functionSource, metaStylesheet } from './ui-source.mjs'
+
 export function nativeTriggerMenuFixture(app) {
   const source = app.read('node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js')
-  const stylesStart = source?.indexOf('const css = ".bqwvaa_menu') ?? -1
-  const viewStart = source?.indexOf('const MAX_HEIGHT = 400;') ?? -1
-  if (stylesStart < 0 || viewStart < 0) throw new Error('宿主原生菜单比较入口已变化')
-  const styles = source.slice(stylesStart, source.indexOf('//#endregion', stylesStart))
-  const view = source.slice(viewStart, source.indexOf('//#endregion', viewStart))
+  if (source === undefined) throw new Error('宿主原生菜单比较入口已变化')
+  const menuView = functionSource(source, 'MenuView')
+  const viewStart = source.indexOf('const MAX_HEIGHT=400;')
+  if (viewStart < 0 || source.indexOf(menuView) < viewStart) throw new Error('宿主原生菜单比较入口已变化')
+  const styles = `
+    ${declarationSource(source, 'MenuView_module_css_default')}
+    const css = ${JSON.stringify(metaStylesheet(source, 'src/client/MenuView.module.css'))};
+    const style = document.createElement('style'); style.textContent = css; document.head.append(style);
+  `
+  const view = source.slice(viewStart, source.indexOf(menuView) + menuView.length)
   return `{
     const react = globalThis.__UI_SEEDS__.react;
     const { createRoot } = globalThis.__UI_SEEDS__['react-dom/client'];
-    const _deepseek_ai_dsh_client_ui_primitives = globalThis.__UI_SEEDS__['@deepseek-ai/dsh-client-ui-primitives'];
+    const _deepseek_ai_dsh_client_ui_primitives_client = globalThis.__UI_SEEDS__['@deepseek-ai/dsh-client-ui-primitives/client'];
     const react_jsx_runtime = { jsx: (type, props, key) => react.createElement(type, { ...props, key }), jsxs: (type, props, key) => react.createElement(type, { ...props, key }) };
     const clsx = (...values) => values.filter(Boolean).join(' ');
     ${styles}

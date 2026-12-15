@@ -1,5 +1,6 @@
 // Seed an isolated page with the installed Desktop's actual React, controls and theme.
 import { resolveHostApp } from '../host-app.mjs'
+import { hostModuleScript } from './host-modules.mjs'
 import { nativeTriggerMenuFixture } from './native-trigger-menu.mjs'
 
 export function createHostBrowserFixture() {
@@ -10,19 +11,36 @@ export function createHostBrowserFixture() {
   const asset = index.match(/src="\.\/(assets\/[^"\s]+\.js)"/)?.[1]
   if (!asset) throw new Error('宿主前端入口已变化')
   const boot = app.read(frontend + asset)
-  const cut = boot.lastIndexOf('const fo=globalThis.dshDesktopBoot')
-  if (cut < 0 || !boot.includes('function rM()')) throw new Error('宿主前端模块表已变化')
+  const bootStart = boot.indexOf('=globalThis.dshDesktopBoot')
+  const cut = bootStart < 0 ? -1 : boot.lastIndexOf('const ', bootStart)
+  if (cut < 0) throw new Error('宿主前端引导入口已变化')
   const theme = app.read('node_modules/@deepseek-ai/dsh-client-ui-theme/lib/client.js')
-    .replace('return module.exports;', 'exports.installFixtureTheme = installThemeStyles; return module.exports;')
+    .replace('return module.exports}', 'exports.installFixtureTheme = installThemeStyles; return module.exports}')
   const runtime = `${boot.slice(0, cut)}
-globalThis.__UI_SEEDS__ = rM();
+await new Promise((resolve, reject) => {
+  const script = document.createElement('script'); script.src = '/host-modules.js';
+  script.onload = resolve; script.onerror = reject; document.head.append(script);
+});
 ${nativeTriggerMenuFixture(app)}
+const applyMetaStyles = (entry) => {
+  if (typeof entry.meta !== 'function') return;
+  const meta = entry.meta();
+  for (const [key, sheet] of Object.entries(meta?.stylesheets ?? {})) {
+    const text = typeof sheet.text === 'function' ? sheet.text({ asset: () => 'data:,' }) : sheet.text;
+    if (typeof text !== 'string') continue;
+    const style = document.createElement('style');
+    style.dataset.dshStyle = key;
+    style.textContent = text;
+    document.head.append(style);
+  }
+};
 let themeEntry;
 window.__ModuleLoader__ = { load: entry => { themeEntry = entry } };
 await new Promise((resolve, reject) => {
   const script = document.createElement('script'); script.src = '/host-theme.js';
   script.onload = resolve; script.onerror = reject; document.head.append(script);
 });
+applyMetaStyles(themeEntry);
 themeEntry.factory(name => globalThis.__UI_SEEDS__[name]).installFixtureTheme({ effect: fn => fn() });
 document.body.style.background = 'var(--dsw-alias-bg-base)';
 if (new URLSearchParams(location.search).has('dark')) document.body.setAttribute('data-ds-dark-theme', '');
@@ -39,6 +57,7 @@ for (const url of ['/fixture.js', '/client.js']) await new Promise((resolve, rej
     html,
     read(url) {
       if (url === '/' + asset) return runtime
+      if (url === '/host-modules.js') return hostModuleScript(app)
       if (url === '/host-theme.js') return theme
       if (url === '/favicon.svg') return app.read(frontend + 'favicon.svg')
       if (/^\/assets\/[A-Za-z0-9_./-]+$/u.test(url) && !url.includes('..')) return app.read(frontend + url.slice(1))

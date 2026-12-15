@@ -7,8 +7,8 @@
  * Independent sources of truth: spec §3 (package shape, peer rules),
  * ticket 01 (inject/peer/no-typert-export clauses), and the host's own
  * compatibility evaluation (@deepseek-ai/dsh-app-boot evaluatePluginCompatibility:
- * dsh-* peers are checked against the DSH runtime version with
- * includePrerelease: true).
+ * an own engines.dsh range decides alone, otherwise the dsh-* peers are
+ * checked against the DSH runtime version with includePrerelease: true).
  *
  * The target constants below are not free-floating: the last test in this file
  * compares them with the *installed* app the two app-reading gates already
@@ -19,15 +19,16 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import semver from 'semver'
 import yaml from 'js-yaml'
+import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
 import { resolveHostApp } from '../scripts/host-app.mjs'
 import { patchRows, esmArtifacts, pkg } from './helpers/dsh.mjs'
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
 
-/** Versions the spec pins ("Verified on DSH Desktop 2.0.24-next, dsh-* 0.2.2-rc.5"). */
-const TARGET_DSH_VERSION = '0.2.2-rc.5'
-const TARGET_CORDIS_VERSION = '4.1.0'
-const TARGET_DESKTOP_VERSION = '2.0.24-next'
+/** Versions the spec pins ("Verified on DSH Desktop 2.0.28-next, dsh-* 0.3.0-rc.2"). */
+const TARGET_DSH_VERSION = '0.3.0-rc.2'
+const TARGET_CORDIS_VERSION = '4.2.0'
+const TARGET_DESKTOP_VERSION = '2.0.28-next'
 /** App-relative path of the package whose version *is* the DSH runtime version. */
 const RUNTIME_PACKAGE = 'node_modules/@deepseek-ai/dsh-app-boot/package.json'
 
@@ -84,12 +85,13 @@ describe('dsh.client.inject', () => {
   })
 })
 
-describe('peerDependencies are the enforced compatibility mechanism (spec §3)', () => {
+describe('peerDependencies stay aligned with the verified baseline (spec §3)', () => {
   const peers = pkg.peerDependencies
 
   const REQUIRED = [
     '@deepseek-ai/cordis',
     '@deepseek-ai/dsh-session',
+    '@deepseek-ai/dsh-session-store',
     '@deepseek-ai/dsh-session-format-catalog',
     '@deepseek-ai/dsh-client-ui-primitives',
     '@deepseek-ai/dsh-client-ui-slots',
@@ -114,9 +116,10 @@ describe('peerDependencies are the enforced compatibility mechanism (spec §3)',
   })
 
   it('every dsh-* peer admits the pinned target exactly the way the host checks it (includePrerelease against the runtime version)', () => {
-    // Mirrors @deepseek-ai/dsh-app-boot evaluatePluginCompatibility: each
-    // @deepseek-ai/dsh-* peer must satisfy the DSH runtime version with
-    // includePrerelease, or the plugin manager reports incompatible-version.
+    // Mirrors @deepseek-ai/dsh-app-boot evaluatePluginCompatibility's peer
+    // path (includePrerelease against the runtime version). With engines.dsh
+    // present the gate ignores the peers, so this is the consistency check
+    // that keeps the declared ranges on the baseline the gate enforces.
     for (const [name, range] of Object.entries(peers)) {
       if (name !== '@deepseek-ai/dsh' && !name.startsWith('@deepseek-ai/dsh-')) continue
       expect(
@@ -130,8 +133,51 @@ describe('peerDependencies are the enforced compatibility mechanism (spec §3)',
     expect(semver.satisfies(TARGET_CORDIS_VERSION, peers['@deepseek-ai/cordis'], { includePrerelease: true })).toBe(true)
   })
 
-  it('the react peer admits React 18', () => {
-    expect(semver.satisfies('18.3.1', peers['react'])).toBe(true)
+  it('the react peers admit the React 19 the host client runs', () => {
+    expect(semver.satisfies('19.3.1', peers['react'])).toBe(true)
+    expect(semver.satisfies('19.3.1', peers['react-dom'])).toBe(true)
+  })
+
+  it('every dsh-* peer range is aligned with the engines.dsh baseline', () => {
+    // engines.dsh decides compatibility alone; the peers stay aligned so the
+    // manifest does not advertise a baseline the gate no longer verifies.
+    for (const [name, range] of Object.entries(peers)) {
+      if (name !== '@deepseek-ai/dsh' && !name.startsWith('@deepseek-ai/dsh-')) continue
+      expect(range, `peer ${name} drifted from the verified baseline`).toBe(`^${TARGET_DSH_VERSION}`)
+    }
+  })
+})
+
+describe('engines.dsh is the sole version gate (0.3.0 baseline)', () => {
+  it('declares the verified baseline as its range', () => {
+    expect(pkg.engines.dsh).toBe(`^${TARGET_DSH_VERSION}`)
+  })
+
+  // Driven through the host's own evaluator, not a restated rule: the gate
+  // that skips a bundle at startup is the one these verdicts must match.
+  it.each([
+    [TARGET_DSH_VERSION, true],
+    ['0.2.2-rc.5', false],
+    ['0.2.3-alpha.3', false],
+    ['0.3.0-rc.1', false],
+    ['0.4.0', false],
+  ])('the host gate %s the runtime %s', (runtime, accepted) => {
+    const issue = evaluatePluginCompatibility(pkg, {}, runtime)
+    if (accepted) expect(issue).toBeUndefined()
+    else {
+      expect(issue).toBeDefined()
+      expect(issue.requirements).toEqual({ 'engines.dsh': pkg.engines.dsh })
+      expect(issue.runtimeVersion).toBe(runtime)
+    }
+  })
+
+  it('engines.dsh decides alone: dsh-* peers are ignored when it is present', () => {
+    // A peer that would reject the target must not veto an accepting gate…
+    const hostilePeers = { ...pkg, peerDependencies: { ...pkg.peerDependencies, '@deepseek-ai/dsh-session': '0.2.2-rc.5' } }
+    expect(evaluatePluginCompatibility(hostilePeers, {}, TARGET_DSH_VERSION)).toBeUndefined()
+    // …and peers that would accept must not rescue a refusing gate.
+    const refusingGate = { ...pkg, engines: { ...pkg.engines, dsh: '^0.2.2-rc.5' } }
+    expect(evaluatePluginCompatibility(refusingGate, {}, TARGET_DSH_VERSION)).toBeDefined()
   })
 })
 
@@ -183,6 +229,7 @@ describe('no third-party contract package anywhere (spec §3)', () => {
       '@deepseek-ai/cordis',
       '@deepseek-ai/dsh-session',
       '@deepseek-ai/dsh-session-format-catalog',
+      '@deepseek-ai/dsh-session-store',
       '@deepseek-ai/dsh-util-crypto',
       '@deepseek-ai/schemastery',
       'node:child_process',
@@ -251,6 +298,36 @@ describe('GUIDE documents the targeted upstream versions exactly (spec §3)', ()
     expect(guide).toContain(TARGET_DESKTOP_VERSION)
     expect(guide).toContain(TARGET_DSH_VERSION)
     expect(guide).toMatch(/host surface/i)
+  })
+})
+
+describe('README and GUIDE publish the v0.2.0 baseline and its installation path', () => {
+  const readme = read('README.md')
+  const guide = read('GUIDE.md')
+
+  it('both name v0.2.0 as the current release and keep v0.1.3 for older Desktop users', () => {
+    for (const [name, doc] of [['README.md', readme], ['GUIDE.md', guide]]) {
+      expect(doc, `${name} must advertise the v0.2.0 release`).toContain('v0.2.0')
+      expect(doc, `${name} must keep the v0.1.3 path for older Desktop users`).toContain('v0.1.3')
+    }
+    expect(readme).toContain('github:Kaminarly/dsh-resend#v0.2.0')
+    expect(guide).toContain('github:Kaminarly/dsh-resend#v0.2.0')
+  })
+
+  it('both name the verified combination and engines.dsh as the allowed-range source', () => {
+    for (const [name, doc] of [['README.md', readme], ['GUIDE.md', guide]]) {
+      expect(doc, `${name} must name the verified Desktop`).toContain(TARGET_DESKTOP_VERSION)
+      expect(doc, `${name} must name the verified runtime`).toContain(TARGET_DSH_VERSION)
+      expect(doc, `${name} must name engines.dsh as the range source`).toContain('engines.dsh')
+    }
+  })
+
+  it('neither advertises the retired host combination', () => {
+    for (const [name, doc] of [['README.md', readme], ['GUIDE.md', guide]]) {
+      expect(doc, `${name} must not still name the retired runtime`).not.toContain('0.2.2-rc.5')
+      expect(doc, `${name} must not still name the retired Desktop`).not.toContain('2.0.24-next')
+      expect(doc, `${name} must not still name the retired Cordis`).not.toContain('4.1.0')
+    }
   })
 })
 

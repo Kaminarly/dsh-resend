@@ -1,6 +1,6 @@
 import { createElement, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ERROR_CODES } from './error-codes.js'
 import { IconAction } from './ui.js'
 

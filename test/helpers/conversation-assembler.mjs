@@ -8,12 +8,15 @@ import { resolveTestHostApp } from './test-host-app.mjs'
  * survive minification, so we anchor on those instead and cut one contiguous
  * span that covers every dependency of the Definitions / Assembler:
  *
- * - chat: from the `PartialArguments` declaration (util/values) to the end of
- *   the last requested Definition (`toolDefinition`, or `turnTailDefinition`
- *   when turnTail is asked for). The span also carries CSS-module data, locale
- *   tables and UI component declarations; those evaluate against the external
- *   stand-ins below. CSS injection is guarded by `typeof document !==
- *   'undefined'` and stays inert because the sandbox has no DOM.
+ * - chat: from the surface-event helpers (`SURFACE_EVENT_TYPES` /
+ *   `isAppendSurfaceEvent`, which 0.3.0 bundles in the chat client before the
+ *   `PartialArguments` declaration the Definitions need), through
+ *   `PartialArguments`, to the end of the last requested Definition
+ *   (`toolDefinition`, or `turnTailDefinition` when turnTail is asked for). The
+ *   span also carries CSS-module data, locale tables and UI component
+ *   declarations; those evaluate against the external stand-ins below. CSS
+ *   injection is guarded by `typeof document !== 'undefined'` and stays inert
+ *   because the sandbox has no DOM.
  * - conversation: from the `PartialArguments` declaration to the start of
  *   `ConversationDefinitionRegistry` (the minified equivalent of the old
  *   `definition-registry.js` region boundary). That covers util/values,
@@ -148,7 +151,7 @@ function chatModuleStubs() {
       createElement: (type, props, ...children) => element(type, { ...props, children }),
     },
     react_jsx_runtime: { jsx: element, jsxs: element, Fragment: Symbol.for('react.fragment') },
-    _deepseek_ai_dsh_client_ui_primitives: new Proxy({}, {
+    _deepseek_ai_dsh_client_ui_primitives_client: new Proxy({}, {
       get: (_target, property) => typeof property === 'string' ? dummyComponent(property) : undefined,
     }),
     _deepseek_ai_dsh_client_store: hostStoreStub(),
@@ -205,6 +208,16 @@ export function installedChatDefinitions({ turnTail = false } = {}) {
         throw new Error('Installed Chat Definition region changed: ' + name)
       }
     }
-    return vm.runInNewContext(slice + '\n;[messageDefinition, assistantDefinition, toolDefinition' + (turnTail ? ', turnTailDefinition' : '') + ']', chatModuleStubs(), { filename: 'dsh-client-ui-chat/lib/client.js (definitions slice)' })
+    // The message Definition's match uses the chat bundle's own
+    // isAppendSurfaceEvent helper. Since 0.3.0 that helper sits before the
+    // PartialArguments declaration and is not part of the Definition span, so
+    // prepend the real helper region rather than stubbing its semantics.
+    const helpersStart = source.indexOf('const SURFACE_EVENT_TYPES=')
+    const helpersEnd = helpersStart < 0 ? -1 : source.indexOf('function SessionSeq(', helpersStart)
+    if (helpersStart < 0 || helpersEnd <= helpersStart) {
+      throw new Error('Installed Chat surface-event helpers changed')
+    }
+    const definitions = source.slice(helpersStart, helpersEnd) + '\n' + slice
+    return vm.runInNewContext(definitions + '\n;[messageDefinition, assistantDefinition, toolDefinition' + (turnTail ? ', turnTailDefinition' : '') + ']', chatModuleStubs(), { filename: 'dsh-client-ui-chat/lib/client.js (definitions slice)' })
   } finally { app.close?.() }
 }

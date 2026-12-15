@@ -3,9 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Session } from '@deepseek-ai/dsh-session'
 import { dispatchToHost, hostComposition } from './helpers/gateway.mjs'
-import { hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
+import { fixtureSession, hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
 
 // One controlled external writer, exactly like test/file-rollback-race.test.mjs:
 // the hook fires after a restore settles, reproducing the gap between two writes.
@@ -35,7 +34,7 @@ async function fixture(names = ['first.txt', 'second.txt']) {
   fixtures.push(() => rm(home, { recursive: true, force: true }))
   const cwd = path.join(home, 'workspace')
   await mkdir(cwd)
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent: 'deaf' })
   const hosts = []
   async function host() {

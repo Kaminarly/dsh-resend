@@ -1,7 +1,7 @@
 import { closeHistory } from 'prosemirror-history'
 import { schema, finalMention } from './reference-text.js'
 import { skillCatalog } from './skill-text.js'
-import { rankByName } from '@deepseek-ai/dsh-client-ui-primitives'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 
 let menuId = 0
 
@@ -169,7 +169,9 @@ export function createReferenceMenu(element, { getView, lookup, lookupSkills, di
       const values = trigger.kind === 'skill' ? skillCatalog(result) : result?.ok === true && Array.isArray(result.value) ? validCandidates(result.value) : undefined
       if (!values) status = result?.unavailable ? 'Unavailable' : 'Failed'
       else {
-        results = trigger.kind === 'skill' ? rankByName(values, trigger.query) : values
+        results = trigger.kind === 'skill'
+          ? new TextSearchIndex(values, skill => ({ fuzzy: [skill.name, skill.label] })).search(trigger.query)
+          : values
         status = results.length ? 'Ready' : 'Empty'
       }
     } catch {

@@ -2,9 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, unlink, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Session } from '@deepseek-ai/dsh-session'
 import { dispatchToHost, hostComposition } from './helpers/gateway.mjs'
-import { hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
+import { fixtureSession, hostState, SESSION_ID, sessionFixture } from './helpers/host.mjs'
 import { createSnapshotStore } from '../src/file-snapshots.js'
 
 const faults = vi.hoisted(() => ({ reading: false }))
@@ -23,7 +22,7 @@ async function workspace(before, after, { preflight = false, secondWrite } = {})
   cleanups.push(() => rm(home, { recursive: true, force: true }))
   const cwd = path.join(home, 'work')
   await mkdir(cwd)
-  const session = Session.create(SESSION_ID, sessionFixture().snapshotEvents(), { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd })
+  const session = fixtureSession(SESSION_ID, { seed: sessionFixture().snapshotEvents(), header: { version: 4, id: SESSION_ID, createdAt: 0, isSeeded: false, cwd } })
   const state = hostState({ session, agent: 'deaf' })
   const host = await hostComposition({ host: state, dataHome: path.join(home, 'data') })
   cleanups.push(() => host.ctx.fiber.dispose())

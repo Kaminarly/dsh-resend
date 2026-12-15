@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { transform } from 'esbuild'
 import { resolveHostApp } from './host-app.mjs'
+import { hostModuleScript } from './fixtures/host-modules.mjs'
+import { declarationSource, functionSource, metaStylesheet } from './fixtures/ui-source.mjs'
 import { contentDiff } from '../src/content-diff.js'
 
 export async function startPreviewServer({ invoke, fixture, clientBundlePath, port = Number(process.env.DSH_PREVIEW_PORT ?? 43129) } = {}) {
@@ -19,44 +21,58 @@ const index = app.read(frontend + 'index.html')
 const asset = index.match(/src="\.\/(assets\/[^"\s]+\.js)"/)?.[1]
 if (!asset) throw new Error('The installed frontend entry was not found')
 const boot = app.read(frontend + asset)
-const cut = boot.lastIndexOf('const fo=globalThis.dshDesktopBoot')
-if (cut < 0 || !boot.includes('function rM()')) throw new Error('The installed frontend seed table changed; update this fixture')
+const bootStart = boot.indexOf('=globalThis.dshDesktopBoot')
+const cut = bootStart < 0 ? -1 : boot.lastIndexOf('const ', bootStart)
+if (cut < 0) throw new Error('The installed frontend bootstrap changed; update this fixture')
 const html = index.replace(/<link[^>]+rel="manifest"[^>]*>/g, '').replace('<title>DeepSeek Harness</title>', '<title>DSH Resend 界面验证</title>')
   .replace('<div id="root"></div>', '<main id="root" style="max-width:900px;margin:40px auto;padding:0 24px"></main>')
 const chat = app.read('node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js')
-  .replace('return module.exports;', 'exports.preview = { UserMessageNodeView, MessageIconActions, zh, en }; return module.exports;')
+  .replace('return module.exports}', 'exports.preview = { UserMessageNodeView, MessageIconActions, zh, en }; return module.exports}')
 const theme = app.read('node_modules/@deepseek-ai/dsh-client-ui-theme/lib/client.js')
-  .replace('return module.exports;', 'exports.preview = { installThemeStyles }; return module.exports;')
+  .replace('return module.exports}', 'exports.preview = { installThemeStyles }; return module.exports}')
 const settingsSource = app.read('node_modules/@deepseek-ai/dsh-client-ui-settings-general/lib/client.js')
-const navStart = settingsSource.indexOf('function navIcon(')
-const navEnd = settingsSource.indexOf('/**', navStart)
-const panelStart = settingsSource.indexOf('function SettingsPanel(')
-const panelEnd = settingsSource.indexOf('function SettingsRoot(', panelStart)
-const settingsClassMap = settingsSource.match(/var SettingsRoot_module_css_default = (\{[\s\S]*?\});/)[1]
-const settingsStyleStart = settingsSource.indexOf('SettingsRoot.module.css.mjs')
-const settingsCSS = JSON.parse(settingsSource.slice(settingsStyleStart).match(/const css(?:\$\d+)? = ("(?:[^"\\]|\\.)*");/)[1])
+const navIcon = functionSource(settingsSource, 'navIcon')
+const settingsPanelSource = functionSource(settingsSource, 'SettingsPanel')
+const settingsClassMap = declarationSource(settingsSource, 'SettingsRoot_module_css_default')
+const settingsCSS = metaStylesheet(settingsSource, 'src/client/SettingsRoot.module.css')
 const settingsPanel = `
 const seeds = globalThis.__UI_SEEDS__;
 const react = seeds.react, react_dom = seeds['react-dom'], react_jsx_runtime = seeds['react/jsx-runtime'];
-const _deepseek_ai_dsh_client_ui_primitives = seeds['@deepseek-ai/dsh-client-ui-primitives'];
+const _deepseek_ai_dsh_client_ui_primitives_client = seeds['@deepseek-ai/dsh-client-ui-primitives/client'];
 const clsx = (...values) => values.filter(Boolean).join(' ');
-const SettingsRoot_module_css_default = ${settingsClassMap};
+${settingsClassMap}
 const style = document.createElement('style'); style.textContent = ${JSON.stringify(settingsCSS)}; document.head.append(style);
-${settingsSource.slice(navStart, navEnd)}
-${settingsSource.slice(panelStart, panelEnd)}
+${navIcon}
+${settingsPanelSource}
 window.__HOST_SETTINGS_PANEL__ = SettingsPanel;
 `
 const runtime = `${boot.slice(0, cut)}
-globalThis.__UI_SEEDS__ = rM();
+await new Promise((resolve, reject) => {
+  const script = document.createElement('script'); script.src = '/host-modules.js';
+  script.onload = resolve; script.onerror = reject; document.head.append(script);
+});
 await import('/preview.js');
 `
 const preview = `
 const seeds = globalThis.__UI_SEEDS__;
 const queue = new Map();
 window.__ModuleLoader__ = { load: (entry) => queue.set(entry.id, entry) };
+const applyMetaStyles = (entry) => {
+  if (typeof entry.meta !== 'function') return;
+  const meta = entry.meta();
+  for (const [key, sheet] of Object.entries(meta?.stylesheets ?? {})) {
+    const text = typeof sheet.text === 'function' ? sheet.text({ asset: () => 'data:,' }) : sheet.text;
+    if (typeof text !== 'string') continue;
+    const style = document.createElement('style');
+    style.dataset.dshStyle = key;
+    style.textContent = text;
+    document.head.append(style);
+  }
+};
 for (const url of ['/host-theme.js','/host-chat.js','/plugin.js']) await new Promise((resolve,reject) => {
   const script = document.createElement('script'); script.src = url; script.onload = resolve; script.onerror = reject; document.head.append(script);
 });
+for (const entry of queue.values()) applyMetaStyles(entry);
 const require = (key) => { if (!(key in seeds)) throw new Error('Missing seed: ' + key); return seeds[key] };
 const theme = queue.get('@deepseek-ai/dsh-client-ui-theme').factory(require);
 theme.preview.installThemeStyles({ effect: (callback) => callback() });
@@ -164,7 +180,7 @@ const companion = {key:'companion',kind:'dsh-resend-regenerate',visibility:'hidd
 const earlier = {key:'earlier',kind:'dsh-resend-regenerate',visibility:'hidden',anchorSeq:1,data:{id:'reply-1',seq:1,prevSeq:null,prompt:{seq:0,isAppend:true,sourceKind:'user',hasText:true}}};
 const snapshot = {nodes:new Map([[oldUser.key,oldUser],[user.key,user],[earlier.key,earlier],[companion.key,companion]])};
 const t = translate('dsh-resend');
-const base = {sessionId:'fixture',t,useChat:(select)=>select(snapshot),useInput:(select)=>select({phase:'plain'}),useSession:(select)=>select({running:new URLSearchParams(location.search).has('busy')}),inputActions:{setDraft:(text)=>{window.fixtureDraft=text}},renderMessageImages:()=>null,openFile:()=>{},openSkill:()=>{}};
+const base = {sessionId:'fixture',t,useChat:(select)=>select(snapshot),useInput:(select)=>select({phase:'plain'}),useSession:(select)=>select({running:new URLSearchParams(location.search).has('busy')}),inputActions:{setDraft:(text)=>{window.fixtureDraft=text}},renderMessageImages:()=>null,openFile:()=>{},openSkill:()=>{},renderFactorySlot:(slot,props)=>slot==='conversation.chat.user.content'?h('div',{className:'dsh-resend-preview-user-content'},props?.content?.text??'',...(props?.content?.attachments??[]).map((attachment,index)=>h('span',{key:index,className:'dsh-resend-preview-attachment'},attachment.name))):null};
 const native = registrations.find(entry=>entry.options.key==='user'&&entry.locale==='dsh-resend');
 const regen = registrations.find(entry=>entry.options.id==='dsh-resend-regenerate');
 const settings = registrations.find(entry=>entry.options.id==='dsh-resend-preferences');
@@ -176,7 +192,9 @@ function SettingsFixture() {
   const Panel = window.__HOST_SETTINGS_PANEL__;
   return h(React.Fragment,null,h('button',{onClick:()=>setOpen(true)},'打开设置'),open&&h(Panel,{
     rows:[{id:'general',label:'通用设置'},...registrations.filter(entry=>entry.options.name==='settings.section').map(entry=>({id:entry.options.id,label:entry.options.label()}))],
-    activeId:active,onSelect:setActive,onClose:()=>setOpen(false),renderSlot:(slot,_props,options)=>slot==='settings.section'?(options.only==='general'?h('p',null,'通用设置内容'):h(settings.component,{})):slot==='settings.action'?registrations.filter(entry=>entry.options.name==='settings.action').map(entry=>h(entry.component,{key:entry.options.id})):slot==='settings.close'?'关闭':'设置'
+    activeId:active,onSelect:setActive,onClose:()=>setOpen(false),
+    renderSlot:(slot,_props,options)=>slot==='settings.header'?'设置':slot==='settings.section.icon'?options?.fallback:slot==='settings.action'?registrations.filter(entry=>entry.options.name==='settings.action').map(entry=>h(entry.component,{key:entry.options.id})):slot==='settings.close'?'关闭':null,
+    renderFactorySlot:(slot,props)=>slot==='settings.section.view'?(props.id==='general'?h('p',null,'通用设置内容'):h(settings.component,{})):null
   }));
 }
 const render = seeds['react-dom/client'].createRoot(document.getElementById('root'));
@@ -184,7 +202,7 @@ const rollbackPoint = {sessionId:deliveryFixture?.sessionId ?? 'fixture',carrier
 const preflightEntry = h(face.ReplayPreflight,{operations,sessionId:rollbackPoint.sessionId,userSeq:2,portal:true,t});
 function HostModalFixture() {
   const [open,setOpen] = React.useState(false);
-  const {Button,Modal} = seeds['@deepseek-ai/dsh-client-ui-primitives'];
+  const {Button,Modal} = seeds['@deepseek-ai/dsh-client-ui-primitives/client'];
   return h(React.Fragment,null,h(Button,{onClick:()=>setOpen(true)},'打开宿主原生弹窗'),
     h(Modal,{open,onClose:()=>setOpen(false),title:'宿主原生弹窗'},h('p',null,'对照字体、背景、按钮、圆角与阴影。')));
 }
@@ -233,6 +251,7 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   const routes = { '/': ['text/html', html], '/preview.js': ['text/javascript', preview],
+    '/host-modules.js': ['text/javascript', hostModuleScript(app)],
     '/favicon.svg': ['image/svg+xml', app.read(frontend + 'favicon.svg')],
     '/host-chat.js': ['text/javascript', chat], '/host-theme.js': ['text/javascript', theme], '/settings-panel.js': ['text/javascript', settingsPanel],
     '/plugin.js': ['text/javascript', readFileSync(clientBundlePath ?? path.join(root,new URL(request.headers.referer??'http://localhost').searchParams.has('baseline')?'.tmp/ui-01-baseline/client.bundle.js':'lib/client.bundle.js'), 'utf8')],

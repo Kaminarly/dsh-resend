@@ -3,13 +3,13 @@ const ReactDOM = window.__UI_SEEDS__['react-dom']
 const { createRoot } = window.__UI_SEEDS__['react-dom/client']
 
 const h = React.createElement
-const primitives = window.__UI_SEEDS__['@deepseek-ai/dsh-client-ui-primitives']
+const primitives = window.__UI_SEEDS__['@deepseek-ai/dsh-client-ui-primitives/client']
 let dictionary
 const text = '请先阅读 @a/same.md 和 @b/same.md @"资料/中文 说明.md" @"有 空格/" @"D:/Other Project/说明.md"\n使用 /tdd /code-review /missing；保留 @unknown 和邮箱a@b.com。'
 const paths = ['a/same.md', 'b/same.md', '资料/中文 说明.md', '有 空格', 'D:/Other Project/说明.md']
 const longPath = 'D:/Other Project/' + '很长的目录名称/'.repeat(12) + '中文说明.md'
 window.__ModuleLoader__ = { async load({ factory }) {
-  const table = { react: React, 'react-dom': ReactDOM, '@deepseek-ai/dsh-client-ui-primitives': primitives }
+  const table = { react: React, 'react-dom': ReactDOM, '@deepseek-ai/dsh-client-ui-primitives/client': primitives }
   const face = factory(name => { if (!(name in table)) throw new Error('模块表缺失 ' + name); return table[name] })
   await face.apply({ remote: { $mount: async () => {} }, root: {}, inject: (_deps, callback) => callback({
     remote: {}, inject() {}, effect: fn => fn(), on() {},

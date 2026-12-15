@@ -130,7 +130,7 @@ const clientBuild = await build({
   format: 'cjs',
   platform: 'browser',
   target: 'es2022',
-  external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives/client'],
   legalComments: 'none',
   banner: { js: clientBanner },
   footer: { js: clientFooter },

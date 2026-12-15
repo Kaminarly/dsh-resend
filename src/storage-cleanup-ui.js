@@ -1,5 +1,5 @@
 import { createElement as h, useRef, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 export const formatStorageBytes = bytes => {
   if (bytes < 1024) return `${bytes} B`

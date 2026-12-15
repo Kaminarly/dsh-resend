@@ -58,7 +58,7 @@ docs/              验收记录、故障记录、存储研究与 ADR
 
 ## 开发与验收
 
-环境要求：Node.js 22 或更高版本。安装依赖并运行常规检查：
+环境要求：Node.js 24.22.3 或更高的 24.x 版本，或 26.13.1 或更高版本（与宿主要求一致）。安装依赖并运行常规检查：
 
 ```powershell
 npm ci
@@ -70,7 +70,7 @@ npm test
 
 CI 按 `check → build → 比较 lib/ → test` 的顺序执行。提交源码改动时，生成产物必须与源码一致；不要在 build 前比较 `lib/`。
 
-持久化设置集成测试使用 DSH Desktop 的 Loader、ConfigEditor 和 SettingsForms。本机有 DSH Desktop 时，测试读取实际安装；GitHub Actions 则使用锁文件中的 DSH `0.2.2-rc.5` 依赖，并先应用 `test/fixtures/dsh-app-boot-0.2.2-rc.5.patch`，模拟 DSH Desktop 2.0.24-next 随附的宿主补丁。补丁 fixture 必须与锁文件中的 `@deepseek-ai/dsh-app-boot` 版本一致，`test/ci-workflow.test.mjs` 对此断言；升级宿主时须随锁文件重新生成补丁。
+持久化设置集成测试使用 DSH Desktop 的 Loader、ConfigEditor 和 SettingsForms。本机有 DSH Desktop 时，测试读取实际安装；GitHub Actions 则使用锁文件中的 DSH `0.3.0-rc.2` 依赖，并先应用 `test/fixtures/dsh-app-boot-0.3.0-rc.2.patch`，模拟 DSH Desktop 2.0.28-next 随附的宿主补丁。补丁 fixture 必须与锁文件中的 `@deepseek-ai/dsh-app-boot` 版本一致，`test/ci-workflow.test.mjs` 对此断言；升级宿主时须随锁文件重新生成补丁。
 
 `npm run check` 包含三项检查：
 
@@ -81,6 +81,8 @@ CI 按 `check → build → 比较 lib/ → test` 的顺序执行。提交源码
 `npm test` 运行 Vitest 测试。测试覆盖请求拒绝、范围规则、编辑器、文件回滚、存储清理、多窗口状态及构建契约。不要在文档中固定测试文件数或通过数；测试集合会随项目变化。
 
 `npm run probe` 在 `.tmp/` 下创建隔离 `DSH_HOME` 和 `probe` Profile，使用安装的 DSH Launcher 验证 Bundle 装配、Host 启动和 Client 注册。它不会使用真实的 `$DSH_HOME` 或发送模型请求。此检查需要未打包的 DSH Desktop 安装；缺少应用或 Launcher 时会显示 `SKIP`。
+
+当本机安装是打包的 `app.asar` 时，可把应用展开到被忽略的临时目录，再用 `DSH_APP_ROOT` 指向展开副本；`probe`、Bundle 验收与浏览器验收使用同一路径。展开副本只用于验证，不修改 DSH 安装目录中的任何文件。浏览器验收从展开的宿主前端按 `__ModuleLoader__` 装配 React、primitives、主题与原生控件，而不是使用仓库内的替代品。
 
 `node scripts/preview-ui.mjs` 启动本地界面预览，使用安装版 DSH 的 React、控件和主题，以及示例会话和模拟操作。它不读取真实会话、不请求模型，也不改动工作文件。可通过 `DSH_APP_ROOT` 指向 `resources/app` 或 `app.asar`，供宿主契约检查选择目标安装；`probe` 仍需要展开的应用目录。
 
@@ -103,11 +105,13 @@ node scripts/verify-settings-display-browser.mjs
 
 | 组件 | 已验证版本 |
 |---|---|
-| DSH Desktop | `2.0.24-next`（CI 与本机验收基线） |
-| DSH runtime（`@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*`） | `0.2.2-rc.5`（CI 与本机验收基线） |
-| `@deepseek-ai/cordis` | `4.1.0` |
+| DSH Desktop | `2.0.28-next`（CI 与本机验收基线） |
+| DSH runtime（`@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*`） | `0.3.0-rc.2`（CI 与本机验收基线） |
+| `@deepseek-ai/cordis` | `4.2.0` |
 
-`package.json` 中的 `peerDependencies` 给出允许范围；锁文件固定开发和验收所用版本。版本范围不能替代宿主契约检查：兼容性由实际宿主表面（host surface）决定，插件依赖宿主暴露的服务、导出和 Slot；宿主形状变化时 `npm run check` 会输出宿主漂移的 `DRIFT` 报告（不阻断构建），插件侧不变量被破坏时仍然失败。0.2.1-rc.2 的 `@deepseek-ai/dsh-api-gateway` 把 `ClientRemoteService` 从 `lib/client.js` 移到 `lib/client.browser.js`，契约表为这个实体登记两处候选位置，按登记顺序取安装应用实际携带者；两处都缺失时以宿主漂移报告，而不是硬失败。
+`package.json` 中的 `engines.dsh` 给出允许范围，存在时由它单独判定兼容性；`peerDependencies` 与已验证基线对齐，锁文件固定开发和验收所用版本。版本范围不能替代宿主契约检查：兼容性由实际宿主表面（host surface）决定，插件依赖宿主暴露的服务、导出和 Slot；宿主形状变化时 `npm run check` 会输出宿主漂移的 `DRIFT` 报告（不阻断构建），插件侧不变量被破坏时仍然失败。0.2.1-rc.2 的 `@deepseek-ai/dsh-api-gateway` 把 `ClientRemoteService` 从 `lib/client.js` 移到 `lib/client.browser.js`，契约表为这个实体登记两处候选位置，按登记顺序取安装应用实际携带者；两处都缺失时以宿主漂移报告，而不是硬失败。
+
+`v0.2.0` 只支持上表的已验证组合；继续使用旧版 DSH Desktop 的用户请保留并使用已发布的 `v0.1.3`。
 
 运行依赖包括 `zod` 和 ProseMirror 编辑器模块。`react`、`react-dom` 由 DSH Client 提供，因此声明为 peer，不重复打入浏览器包。`@deepseek-ai/dsh-api-gateway` 是开发依赖，用于驱动真实 Remote consumer 测试；发布代码通过注入的 Remote 调用它，不直接导入该包。`@deepseek-ai/dsh-util-crypto` 同时是 peer 和开发依赖，Host 用它生成消息标识。
 
@@ -140,12 +144,12 @@ DSH Desktop 的 `desktop` Profile 由应用管理；通用启动器不能管理�
 已安装的 DSH Desktop 插件管理器接受 GitHub 仓库地址，例如：
 
 ```text
-github:Kaminarly/dsh-resend#v0.1.3
+github:Kaminarly/dsh-resend#v0.2.0
 ```
 
 这条路径不要求先发布到 npm，但需要公开可访问的仓库、可安装的根目录 `package.json`、已提交的 `lib/` 构建产物、可用的 `cordis.patch.yml`，以及本机 Git 和 GitHub 网络连接。安装器会检查 DSH 兼容性；GitHub 仓库无法访问时，切换 npm 镜像不能解决该连接问题。安装器不自动更新插件，升级需要卸载后重新安装新标签。
 
-当前 GitHub Release 为 `v0.1.3`。后续安装时，将地址中的标签替换为要安装的发布版本；发布新标签前，应先完成本指南中的检查和测试。
+当前 GitHub Release 为 `v0.2.0`。后续安装时，将地址中的标签替换为要安装的发布版本；发布新标签前，应先完成本指南中的检查和测试。
 
 ## 已知限制
 
